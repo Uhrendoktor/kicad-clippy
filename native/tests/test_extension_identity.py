@@ -150,5 +150,44 @@ class ExtensionIdentityTests(unittest.TestCase):
         self.assertEqual(extension._workers, [])
 
 
+    def test_format_report_retains_full_diagnostic_context_and_byte_spans(self):
+        report = {
+            "summary": {"errors": 1, "warnings": 0, "notes": 1, "excluded": 0},
+            "diagnostics": [
+                {
+                    "code": "SCH001",
+                    "severity": "error",
+                    "message": "wire is not orthogonal",
+                    "explanation": "A schematic wire must be horizontal or vertical.",
+                    "help": "Rotate or redraw the wire.",
+                    "source": "fixture.kicad_sch",
+                    "span": {"start": 12, "end": 23},
+                    "sheet_path": "/root/child-sheet",
+                    "schematic_location": {"x_mm": 4.5, "y_mm": 8.25},
+                    "related": [
+                        {
+                            "description": "Wire",
+                            "uuid": "wire-item-uuid",
+                            "location": {"x_mm": 4.5, "y_mm": 8.25},
+                        }
+                    ],
+                    "excluded": True,
+                }
+            ],
+        }
+
+        summary, rows, details = extension._format_report(report)
+
+        self.assertIn("1 error(s)", summary)
+        self.assertEqual(rows[0], [
+            "ERROR", "SCH001", "wire is not orthogonal", "/root/child-sheet", "Yes"
+        ])
+        self.assertIn("Explanation:", details[0])
+        self.assertIn("Suggested help:", details[0])
+        self.assertIn("Source span (half-open UTF-8 byte offsets): [12, 23)", details[0])
+        self.assertIn("Schematic location: X 4.5 mm, Y 8.25 mm", details[0])
+        self.assertIn("wire-item-uuid", details[0])
+        self.assertIn("marked excluded", details[0])
+
 if __name__ == "__main__":
     unittest.main()
