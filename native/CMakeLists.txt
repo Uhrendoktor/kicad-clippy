@@ -16,7 +16,8 @@ include("${kua_SOURCE_DIR}/cmake/KuaPythonExtensions.cmake")
 kua_add_python_extension(kicad_clippy_native WX
     ENTRY extension.py
     BINDINGS clippy_ui.cpp
-    WORKER lint_worker.py)
+    WORKER lint_worker.py
+    PYPROJECT pyproject.toml)
 
 # Ship the Rust CLI beside the KUA Python archive. The worker resolves this
 # deterministic path first; KICAD_CLIPPY_BIN remains available for development.

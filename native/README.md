@@ -12,7 +12,7 @@ subsequent milestones.
 
 - A CMake/C++ toolchain compatible with the target KiCad build.
 - Rust stable with Cargo, for the packaged kicad-clippy executable.
-- CPython 3.12 development/embed files and the KUA Python-extension build dependencies.
+- CPython 3.12 development/embed files, KUA Python-extension build dependencies and `uv==0.13.15` (required by the KUA archive packager).
 - A KUA checkout/build and KiCad/wxWidgets configuration matching the installation.
 - A disposable KiCad installation for proxy and extension testing.
 
