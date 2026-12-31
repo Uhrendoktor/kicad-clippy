@@ -23,20 +23,38 @@ the rollback path first.
 
 ## Configure and build
 
-From the repository root:
+Build against the exact KiCad source/build and wxWidgets runtime used
+by the installation. Set `KUA_WX_BUILD_CONFIG` to the metadata JSON exported
+from that matching KiCad build (KUA provides
+`tools/export_wx_build_config.py` for this purpose). KUA validates the
+compiler, architecture, build mode and shared wxWidgets runtime; an arbitrary
+system wxWidgets installation is not an acceptable substitute.
+
+From the repository root, with the KUA checkout and matching wx metadata
+available:
 
 ```sh
-cmake -S native -B build/native \
+python3.12 -m venv .venv
+source .venv/bin/activate
+python -m pip install uv==0.13.15 pybind11==3.1.0
+python -m pip install -r /absolute/path/to/kicad-unstable-api/tools/python-sdk-codegen-requirements.txt
+
+cmake -S native -B build/native -DCMAKE_BUILD_TYPE=Release \
   -DFETCHCONTENT_SOURCE_DIR_KUA=/absolute/path/to/kicad-unstable-api \
-  -DCMAKE_BUILD_TYPE=Release
+  -DKUA_WX_BUILD_CONFIG=/absolute/path/to/matching/kicad-wx-build.json \
+  -DPython3_EXECUTABLE="$(command -v python)"
 cmake --build build/native --config Release --parallel
 ```
 
-Omit FETCHCONTENT_SOURCE_DIR_KUA to let CMake fetch the pinned KUA commit.
-The build creates the KUA module and Python archive beneath
-build/native/plugins/kicad_clippy_native/native/extensions/. It also builds
-the Rust CLI with cargo build --release --locked and stages it under that
-directory's bin/ subdirectory.
+The `FETCHCONTENT_SOURCE_DIR_KUA` override is optional; omit it to let CMake
+fetch the pinned KUA commit. The build creates the KUA module and Python
+archive beneath `build/native/plugins/kicad_clippy_native/native/extensions/`.
+It also builds the Rust CLI with `cargo build --release --locked` and stages
+it under that directory's `bin/` subdirectory.
+
+This prototype currently documents the build output; the end-user installer
+and cross-platform release flow remain open work. Use a disposable KiCad
+installation and preserve the original KIFACE modules before testing.
 
 For local development, set KICAD_CLIPPY_BIN to an existing executable to
 override the staged binary. The override is honored by the worker process.
@@ -51,8 +69,9 @@ back to PATH only after checking the packaged location.
 - The initial command invokes kicad-clippy lint FILE --format json, including
   native ERC by default. The worker preserves valid JSON diagnostics even when
   the Rust CLI exits nonzero because active errors were found.
-- The editor UI remains responsive while the worker runs. Results are discarded
-  when their originating document is no longer active.
+- The Rust CLI runs in KUA's separate one-shot worker process. The result is
+  discarded if the originating document identity has changed; live KiCad
+  responsiveness and reset behavior still require acceptance testing.
 - Editor reset removes the private result directory. The one-shot process is
   allowed to finish; process cancellation is not implemented in this slice.
 - Root-schematic path behavior from a child-sheet context still requires a

@@ -32,6 +32,7 @@ class NativeManifestTests(unittest.TestCase):
         self.assertIn("BINDINGS clippy_ui.cpp", cmake)
         self.assertIn("WORKER lint_worker.py", cmake)
         self.assertIn("PYPROJECT pyproject.toml", cmake)
+        self.assertIn("KUA_WX_BUILD_CONFIG", cmake)
         self.assertTrue((NATIVE / "uv.lock").is_file())
         # CMake separates the executable from its arguments across tokens/lines.
         self.assertIn("build --release --locked", cmake)

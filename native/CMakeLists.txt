@@ -13,6 +13,11 @@ FetchContent_Declare(kua
 FetchContent_MakeAvailable(kua)
 include("${kua_SOURCE_DIR}/cmake/KuaPythonExtensions.cmake")
 
+if(NOT DEFINED KUA_WX_BUILD_CONFIG OR NOT EXISTS "${KUA_WX_BUILD_CONFIG}")
+    message(FATAL_ERROR
+        "Set KUA_WX_BUILD_CONFIG to the wxWidgets metadata JSON exported from the matching KiCad build.")
+endif()
+
 kua_add_python_extension(kicad_clippy_native WX
     ENTRY extension.py
     BINDINGS clippy_ui.cpp
