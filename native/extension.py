@@ -95,7 +95,7 @@ def _start_lint():
             "document_uuid": editor.document_uuid(),
         }
     )
-    _ui.notify("KiCad Clippy started. The editor remains available while the schematic is checked.", False)
+    _ui.status("KiCad Clippy is linting the active schematic…")
     _ui.schedule(100)
 
 

@@ -15,6 +15,7 @@
 #include <wx/menu.h>
 #include <wx/msgdlg.h>
 #include <wx/string.h>
+#include <wx/statusbr.h>
 #include <wx/timer.h>
 #include <wx/weakref.h>
 
