@@ -50,5 +50,17 @@ class NativeManifestTests(unittest.TestCase):
             self.assertFalse(imported & forbidden, f"visual toolkit imported by {path.name}")
 
 
+    def test_diagnostics_ui_uses_kua_tracked_native_aui_pane(self):
+        cpp = (NATIVE / "clippy_ui.cpp").read_text(encoding="utf-8")
+
+        self.assertIn("#include <kicad_unstable_api/aui_client.hpp>", cpp)
+        self.assertIn("#include <kicad_unstable_api/window_client.hpp>", cpp)
+        self.assertIn("windows.create(editor_frame, KUA_UI_WINDOW_PANEL", cpp)
+        self.assertIn("docking.add_pane(*manager, *panel_handle, options)", cpp)
+        self.assertIn("docking.detach_pane(report_manager, report_panel_handle)", cpp)
+        self.assertIn("render_report", cpp)
+        self.assertIn("wxListCtrl", cpp)
+        self.assertIn("wxTextCtrl", cpp)
+
 if __name__ == "__main__":
     unittest.main()
