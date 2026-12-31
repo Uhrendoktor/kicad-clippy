@@ -10,6 +10,9 @@ import unittest
 from pathlib import Path
 from types import SimpleNamespace
 
+NATIVE = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(NATIVE))
+
 
 # The host-provided KUA module exists only inside KiCad. Keep these tests
 # portable by substituting the tiny portion used by the extension entry.
