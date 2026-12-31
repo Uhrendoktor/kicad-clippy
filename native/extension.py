@@ -138,24 +138,88 @@ def _same_document(worker):
 
 
 def _format_report(report):
-    """Render a compact first-spike summary; the full report stays in structured JSON."""
+    """Convert canonical JSON findings into native table rows and details.
+
+    Source spans remain explicitly labelled UTF-8 byte offsets. They are never
+    treated as character indexes; source navigation needs a separate byte-to-
+    display-position mapping against the exact source snapshot.
+    """
     summary = report["summary"]
-    lines = [
+    diagnostics = report["diagnostics"]
+    summary_text = (
         f"Lint completed: {summary['errors']} error(s), "
         f"{summary['warnings']} warning(s), {summary['notes']} note(s), "
-        f"{summary['excluded']} excluded finding(s)."
-    ]
-    diagnostics = report["diagnostics"]
-    for diagnostic in diagnostics[:8]:
-        code = str(diagnostic.get("code", "UNKNOWN"))
-        severity = str(diagnostic.get("severity", "unknown")).upper()
-        message = str(diagnostic.get("message", ""))
-        lines.append(f"{severity} {code}: {message}")
-    remaining = len(diagnostics) - min(len(diagnostics), 8)
-    if remaining:
-        lines.append(f"… and {remaining} more diagnostic(s).")
-    return "\n".join(lines)
+        f"{summary['excluded']} excluded finding(s), "
+        f"{len(diagnostics)} total diagnostic(s)."
+    )
+    rows = []
+    details = []
 
+    for diagnostic in diagnostics:
+        if not isinstance(diagnostic, dict):
+            raise ValueError("The Clippy report contains a malformed diagnostic entry.")
+        code = str(diagnostic.get("code") or "UNKNOWN")
+        severity = str(diagnostic.get("severity") or "unknown").upper()
+        message = str(diagnostic.get("message") or "")
+        sheet_path = str(diagnostic.get("sheet_path") or "")
+        excluded = bool(diagnostic.get("excluded"))
+        rows.append([severity, code, message, sheet_path, "Yes" if excluded else "No"])
+
+        lines = [f"{severity} {code}", message]
+        explanation = diagnostic.get("explanation")
+        help_text = diagnostic.get("help")
+        source = diagnostic.get("source")
+        span = diagnostic.get("span")
+        location = diagnostic.get("schematic_location")
+        related = diagnostic.get("related")
+
+        if explanation:
+            lines.extend(["", "Explanation:", str(explanation)])
+        if help_text:
+            lines.extend(["", "Suggested help:", str(help_text)])
+        if source:
+            lines.extend(["", f"Source: {source}"])
+        if sheet_path:
+            lines.append(f"Sheet instance: {sheet_path}")
+        if isinstance(span, dict):
+            byte_start = span.get("start")
+            byte_end = span.get("end")
+            if (
+                isinstance(byte_start, int)
+                and isinstance(byte_end, int)
+                and byte_start >= 0
+                and byte_end >= byte_start
+            ):
+                lines.append(
+                    f"Source span (half-open UTF-8 byte offsets): [{byte_start}, {byte_end})"
+                )
+        if isinstance(location, dict):
+            x_mm = location.get("x_mm")
+            y_mm = location.get("y_mm")
+            if isinstance(x_mm, (int, float)) and isinstance(y_mm, (int, float)):
+                lines.append(f"Schematic location: X {x_mm:g} mm, Y {y_mm:g} mm")
+        if isinstance(related, list) and related:
+            lines.extend(["", "Related items:"])
+            for item in related:
+                if not isinstance(item, dict):
+                    continue
+                description = str(item.get("description") or "Related item")
+                uuid = item.get("uuid")
+                related_text = f"- {description}"
+                if uuid:
+                    related_text += f" (UUID {uuid})"
+                related_location = item.get("location")
+                if isinstance(related_location, dict):
+                    x_mm = related_location.get("x_mm")
+                    y_mm = related_location.get("y_mm")
+                    if isinstance(x_mm, (int, float)) and isinstance(y_mm, (int, float)):
+                        related_text += f" at X {x_mm:g} mm, Y {y_mm:g} mm"
+                lines.append(related_text)
+        if excluded:
+            lines.extend(["", "This finding is marked excluded by KiCad or project configuration."])
+        details.append("\n".join(lines))
+
+    return summary_text, rows, details
 
 def _poll_workers():
     """Consume atomic worker replies and discard results for stale documents."""
@@ -190,7 +254,9 @@ def _poll_workers():
                 _LOG.info("Discarding Clippy result for a document that is no longer active")
                 continue
             if _ui is not None:
-                _ui.notify(_format_report(report), report["summary"]["errors"] > 0)
+                summary_text, rows, details = _format_report(report)
+                _ui.render_report(summary_text, rows, details)
+                _ui.status(summary_text)
         except Exception as error:  # noqa: BLE001 - surface malformed results without breaking timer delivery.
             _LOG.exception("Could not consume KiCad Clippy worker result")
             if _ui is not None:
