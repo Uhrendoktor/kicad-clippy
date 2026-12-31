@@ -783,12 +783,11 @@ pub(super) fn point_is_on_wire(point: (f64, f64), facts: &SchematicFacts) -> boo
             (point.1 - wire.start_mm.1).abs() <= GEOMETRY_TOLERANCE_MM
                 && point.0 >= wire.start_mm.0.min(wire.end_mm.0) - GEOMETRY_TOLERANCE_MM
                 && point.0 <= wire.start_mm.0.max(wire.end_mm.0) + GEOMETRY_TOLERANCE_MM
-        } else if (wire.start_mm.0 - wire.end_mm.0).abs() <= GEOMETRY_TOLERANCE_MM {
-            (point.0 - wire.start_mm.0).abs() <= GEOMETRY_TOLERANCE_MM
+        } else {
+            (wire.start_mm.0 - wire.end_mm.0).abs() <= GEOMETRY_TOLERANCE_MM
+                && (point.0 - wire.start_mm.0).abs() <= GEOMETRY_TOLERANCE_MM
                 && point.1 >= wire.start_mm.1.min(wire.end_mm.1) - GEOMETRY_TOLERANCE_MM
                 && point.1 <= wire.start_mm.1.max(wire.end_mm.1) + GEOMETRY_TOLERANCE_MM
-        } else {
-            false
         }
     })
 }
