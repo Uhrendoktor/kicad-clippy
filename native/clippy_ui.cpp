@@ -177,10 +177,10 @@ class Editor final : public wxEvtHandler
             create_report_pane();
 
         kua::aui_client docking(host);
-        if (docking.show_pane(report_manager, report_panel_handle, true) != kua::aui_operation_result::applied &&
-            !docking.pane_count(report_manager))
+        if (docking.show_pane(report_manager, report_panel_handle, true) == kua::aui_operation_result::error)
             throw std::runtime_error("KiCad could not show the diagnostics pane.");
-        (void)docking.update(report_manager);
+        if (docking.update(report_manager) != kua::aui_operation_result::applied)
+            throw std::runtime_error("KiCad could not update the diagnostics pane layout.");
         if (report_panel)
             if (auto* top = wxGetTopLevelParent(report_panel.get()))
                 top->Raise();
@@ -285,7 +285,7 @@ class Editor final : public wxEvtHandler
         if (closed || !frame)
             return;
         if (auto* bar = frame->GetStatusBar())
-            bar->SetStatusText(wxString::FromUTF8(message));
+            bar->SetStatusText(wxString::FromUTF8(message.c_str()));
     }
 
     void notify(const std::string& message, bool error)
@@ -305,7 +305,7 @@ class Editor final : public wxEvtHandler
 
         report_details = details;
         if (auto* control = report_summary.get())
-            control->SetLabel(wxString::FromUTF8(summary));
+            control->SetLabel(wxString::FromUTF8(summary.c_str()));
         auto* list = report_rows.get();
         if (list) {
             list->Freeze();
@@ -313,7 +313,7 @@ class Editor final : public wxEvtHandler
             for (std::size_t row = 0; row < rows.size(); ++row) {
                 const auto& cells = rows[row];
                 const auto cell = [&](std::size_t column) -> wxString {
-                    return column < cells.size() ? wxString::FromUTF8(cells[column]) : wxString{};
+                    return column < cells.size() ? wxString::FromUTF8(cells[column].c_str()) : wxString{};
                 };
                 const long index = list->InsertItem(list->GetItemCount(), cell(0));
                 list->SetItem(index, 1, cell(1));
