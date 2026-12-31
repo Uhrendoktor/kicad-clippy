@@ -50,6 +50,10 @@ kicad-clippy lint path/to/design.kicad_sch --policy kicad-clippy.toml
 
 Select the KiCad CLI executable explicitly with `--kicad-cli PATH` or the `KICAD_CLI` environment variable. Without an explicit path, the CLI searches for `kicad-cli-nightly` and then `kicad-cli` on `PATH`.
 
+## Native KiCad extension prototype
+
+A KUA-native Eeschema extension is under development. The first implementation slice adds a native Clippy menu and a private worker that executes the existing Rust CLI; it does not move lint rules into Python. See [native build and current limitations](native/README.md). This prototype is not yet a supported release or a replacement for the standalone CLI.
+
 ## Code layout
 
 The project is one Rust package. Its library keeps the implementation organized

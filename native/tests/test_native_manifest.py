@@ -1,0 +1,50 @@
+"""Static packaging and UI-boundary checks for the native extension."""
+
+from __future__ import annotations
+
+import ast
+import tomllib
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+NATIVE = ROOT / "native"
+
+
+class NativeManifestTests(unittest.TestCase):
+    def test_manifest_and_entry_names_match(self):
+        manifest = tomllib.loads((NATIVE / "kua-plugin.toml").read_text(encoding="utf-8"))
+        extension = manifest["tool"]["kicad-unstable-api"]
+
+        self.assertEqual(extension["manifest-version"], 1)
+        self.assertEqual(extension["python-entry"], "extension")
+        self.assertEqual(
+            extension["extension-modules"],
+            ["native/extensions/kicad_clippy_native"],
+        )
+
+    def test_native_build_pins_kua_and_declares_the_worker(self):
+        cmake = (NATIVE / "CMakeLists.txt").read_text(encoding="utf-8")
+
+        self.assertRegex(cmake, r'GIT_TAG \$\{KUA_PINNED_COMMIT\}')
+        self.assertRegex(cmake, r'set\(KUA_PINNED_COMMIT "[0-9a-f]{40}"\)')
+        self.assertIn("ENTRY extension.py", cmake)
+        self.assertIn("BINDINGS clippy_ui.cpp", cmake)
+        self.assertIn("WORKER lint_worker.py", cmake)
+        self.assertIn("cargo build --release --locked", cmake)
+
+    def test_python_runtime_has_no_visual_toolkit_imports(self):
+        forbidden = {"tkinter", "wx", "wxPython", "gi"}
+        for path in (NATIVE / "extension.py", NATIVE / "lint_worker.py"):
+            tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
+            imported = set()
+            for node in ast.walk(tree):
+                if isinstance(node, ast.Import):
+                    imported.update(alias.name.split(".", 1)[0] for alias in node.names)
+                elif isinstance(node, ast.ImportFrom) and node.module:
+                    imported.add(node.module.split(".", 1)[0])
+            self.assertFalse(imported & forbidden, f"visual toolkit imported by {path.name}")
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -1,0 +1,10 @@
+[project]
+name = "kicad-clippy-native"
+version = "0.1.0"
+
+[tool.kicad-unstable-api]
+manifest-version = 1
+extension-id = "org.uhrendoktor.kicadclippy"
+kua-version = "0.1.3"
+extension-modules = ["native/extensions/kicad_clippy_native"]
+python-entry = "extension"

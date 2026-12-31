@@ -102,6 +102,9 @@ jobs:
       - name: Enforce named numeric constants
         run: python3 scripts/check-rust-magic-numbers.py
 
+      - name: Run native extension worker tests
+        run: python3 -m unittest discover -s native/tests -p "test_*.py" -v
+
       - name: Run strict Clippy
         run: cargo clippy --all-targets --all-features --locked -- -D warnings
 
