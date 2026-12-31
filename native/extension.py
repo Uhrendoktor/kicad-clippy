@@ -69,6 +69,15 @@ def _start_lint():
     if not schematic.is_absolute() or schematic.suffix != ".kicad_sch" or not schematic.is_file():
         raise ValueError("KUA did not provide an existing absolute .kicad_sch path.")
 
+    # Copy the editor-owned identity before starting the process. The worker
+    # never receives a live KUA handle, wx object or selection index.
+    document_uuid = editor.document_uuid()
+    if not document_uuid:
+        raise RuntimeError("KUA could not provide the root schematic document UUID.")
+    sheet_path = editor.sheet_path()
+    selection_uuids = tuple(str(item.uuid) for item in editor.selection())
+    source_stat = schematic.stat()
+
     directory = tempfile.TemporaryDirectory(prefix="kicad-clippy-worker-")
     result_file = Path(directory.name) / "result.json"
     arguments = [
@@ -92,7 +101,12 @@ def _start_lint():
             "started": time.monotonic(),
             "pid": pid,
             "path": str(schematic),
-            "document_uuid": editor.document_uuid(),
+            "document_uuid": document_uuid,
+            # Retained as copied values for later sheet-scoped diagnostic navigation.
+            "sheet_path": sheet_path,
+            "selection_uuids": selection_uuids,
+            "source_size": source_stat.st_size,
+            "source_mtime_ns": source_stat.st_mtime_ns,
         }
     )
     _ui.status("KiCad Clippy is linting the active schematic…")
@@ -103,11 +117,21 @@ def _same_document(worker):
     """Reject a late result when the user has switched to another document."""
     try:
         editor = kua.current_editor
+        if (
+            editor is None
+            or editor.kind() != kua.EditorKind.schematic
+            or editor.modified()
+            or editor.path() != worker["path"]
+            or editor.document_uuid() != worker["document_uuid"]
+        ):
+            return False
+
+        # A document can be saved again while the worker is running. Do not
+        # display findings for bytes that no longer match the linted snapshot.
+        source_stat = Path(worker["path"]).stat()
         return (
-            editor is not None
-            and editor.kind() == kua.EditorKind.schematic
-            and editor.path() == worker["path"]
-            and editor.document_uuid() == worker["document_uuid"]
+            source_stat.st_size == worker["source_size"]
+            and source_stat.st_mtime_ns == worker["source_mtime_ns"]
         )
     except Exception:  # noqa: BLE001 - stale editor contexts are not actionable.
         return False
