@@ -40,7 +40,7 @@ pub struct LintRequest {
 ///
 /// # Arguments
 ///
-/// * request_json — UTF-8 JSON object matching LintRequest. Unknown keys are rejected.
+/// * `request_json` — UTF-8 JSON object matching `LintRequest`. Unknown keys are rejected.
 ///
 /// # Returns
 ///

@@ -291,11 +291,15 @@ fn lint(request: LintRequest, format: OutputFormat) -> Result<ExitCode, CliError
 ///
 /// # Arguments
 ///
-/// * request — Canonical schematic, ERC, project, profile, policy, board and strict-mode inputs.
+/// * `request` — Canonical schematic, ERC, project, profile, policy, board and strict-mode inputs.
 ///
 /// # Returns
 ///
 /// The versioned report and parsed source required by the CLI text renderer.
+///
+/// # Arguments
+///
+/// * `request` — Canonical schematic and lint options for this invocation.
 ///
 /// # Errors
 ///
