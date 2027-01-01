@@ -77,6 +77,8 @@ class NativeManifestTests(unittest.TestCase):
         self.assertIn("#include <wx/gauge.h>", cpp)
         self.assertIn('progress->SetName("kicad.clippy.diagnostics.progress")', cpp)
         self.assertIn("progress->Pulse()", cpp)
+        self.assertIn("bool worker_busy{}", cpp)
+        self.assertIn("if (closed || worker_busy == busy)", cpp)
         self.assertIn("void set_busy(bool busy)", cpp)
         self.assertIn('.def("set_busy", &Editor::set_busy', cpp)
         self.assertIn("_ui.set_busy(True)", extension)

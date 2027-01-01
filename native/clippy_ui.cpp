@@ -83,6 +83,7 @@ class Editor final : public wxEvtHandler
     std::shared_ptr<std::vector<std::size_t>> report_visible_indices =
         std::make_shared<std::vector<std::size_t>>();
     std::function<void()> apply_report_filter;
+    bool worker_busy{};
     bool closed{};
 
     void create_report_pane()
@@ -424,8 +425,9 @@ class Editor final : public wxEvtHandler
 
     void set_busy(bool busy)
     {
-        if (closed)
+        if (closed || worker_busy == busy)
             return;
+        worker_busy = busy;
         if (busy && !report_panel) {
             try {
                 create_report_pane();
@@ -504,6 +506,7 @@ class Editor final : public wxEvtHandler
         if (closed)
             return;
         closed = true;
+        worker_busy = false;
         timer.Stop();
         if (frame) {
             frame->Unbind(wxEVT_IDLE, &Editor::on_idle, this);
