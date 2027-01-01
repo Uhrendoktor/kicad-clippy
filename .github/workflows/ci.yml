@@ -318,14 +318,34 @@ jobs:
           package="$(printf 'kicad-nightly_%s_amd64.deb' "$KICAD_NIGHTLY_PACKAGE_VERSION")"
           package_url="https://deb.kicad.org/kicad-dev-nightly/ubuntu/pool/main/k/kicad/$package"
           curl --fail --location --retry 3 --retry-delay 2 "$package_url" --output "/tmp/$package"
-          test "$(dpkg-deb --field "/tmp/$package" Package)" = "kicad-nightly"
-          test "$(dpkg-deb --field "/tmp/$package" Architecture)" = "amd64"
-          case "$(dpkg-deb --field "/tmp/$package" Version)" in
+          package_name="$(dpkg-deb --field "/tmp/$package" Package)"
+          package_arch="$(dpkg-deb --field "/tmp/$package" Architecture)"
+          package_version="$(dpkg-deb --field "/tmp/$package" Version)"
+          printf 'Downloaded KiCad package: name=<%s> arch=<%s> version=<%s> expected=<%s>\\n' \
+            "$package_name" "$package_arch" "$package_version" "$KICAD_NIGHTLY_PACKAGE_VERSION"
+          test "$package_name" = "kicad-nightly"
+          test "$package_arch" = "amd64"
+          test "$package_version" = "$KICAD_NIGHTLY_PACKAGE_VERSION"
+          case "$package_version" in
             *984d9ebb91*) ;;
             *) echo "::error::KiCad runtime package does not match the pinned source SHA"; exit 1 ;;
           esac
-          DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends "/tmp/$package"
-          test "$(dpkg-query -W -f='%v' kicad-nightly)" = "$KICAD_NIGHTLY_PACKAGE_VERSION"
+          if ! DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends "/tmp/$package"; then
+            install_status=$?
+            echo "::error::Apt failed while configuring the pinned KiCad runtime (status $install_status)."
+            dpkg --audit || true
+            dpkg-query -W -f='${binary:Package} ${db:Status-Abbrev} ${Version}\\n' kicad-nightly || true
+            exit "$install_status"
+          fi
+          installed_version="$(dpkg-query -W -f='${Version}' kicad-nightly)"
+          printf 'Installed KiCad version: <%s>; expected: <%s>\\n' \
+            "$installed_version" "$package_version"
+          if [ "$installed_version" != "$package_version" ]; then
+            dpkg-query -W -f='${binary:Package} ${db:Status-Abbrev} ${Version}\\n' kicad-nightly || true
+            dpkg --audit || true
+            echo "::error::Installed KiCad package version differs from the verified .deb."
+            exit 1
+          fi
 
       - name: Restore matching wxWidgets development packages
         id: wx-dev
