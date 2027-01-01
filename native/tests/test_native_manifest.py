@@ -153,6 +153,21 @@ class NativeManifestTests(unittest.TestCase):
         self.assertIn("workers.emplace_back()", header)
         self.assertIn("wait_until_idle_for", header)
 
+    def test_exact_kicad_live_eeschema_job_is_opt_in_and_loads_clippy(self):
+        workflow = (ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
+        extension = (NATIVE / "extension.py").read_text(encoding="utf-8")
+
+        self.assertIn("native-live-eeschema:", workflow)
+        self.assertIn("full_editor_validation", workflow)
+        self.assertIn("full-editor-validation", workflow)
+        self.assertIn("KUA_COMMIT: bb5262d7a00b3b176ed99543b6e715a56d1a09f1", workflow)
+        self.assertIn('KICAD_CLIPPY_LIVE_SMOKE: "1"', workflow)
+        self.assertIn("clippy-live-smoke.kicad_sch", workflow)
+        self.assertIn("smoke_real_kicad.py", workflow)
+        self.assertIn("KICAD_CLIPPY_LIVE_SMOKE", extension)
+        self.assertIn("overlay_marks={overlay_count}", extension)
+        self.assertIn("grep -Eq 'diagnostics=[1-9][0-9]* overlay_marks=[1-9][0-9]*'", workflow)
+
     def test_live_eeschema_smoke_is_opt_in_and_exercises_lint_render_and_shutdown(self):
         extension = (NATIVE / "extension.py").read_text(encoding="utf-8")
         cpp = (NATIVE / "clippy_ui.cpp").read_text(encoding="utf-8")

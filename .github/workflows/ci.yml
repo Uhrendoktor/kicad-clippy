@@ -2,7 +2,14 @@ name: CI
 
 on:
   workflow_dispatch:
+    inputs:
+      full_editor_validation:
+        description: Build the pinned KiCad nightly runtime and load Clippy into real Eeschema.
+        required: false
+        default: false
+        type: boolean
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review, labeled]
   push:
     branches:
       - main
@@ -222,3 +229,368 @@ jobs:
 
       - name: Run native ERC smoke test
         run: bash scripts/validate-native-erc.sh
+
+  native-live-eeschema:
+    if: >-
+      (github.event_name == 'workflow_dispatch' && inputs.full_editor_validation) ||
+      (github.event_name == 'pull_request' &&
+       contains(github.event.pull_request.labels.*.name, 'full-editor-validation'))
+    name: Exact-source KiCad nightly and live Clippy Eeschema acceptance
+    runs-on: ubuntu-24.04
+    container: ubuntu:26.04
+    timeout-minutes: 120
+    permissions:
+      contents: read
+    env:
+      KUA_COMMIT: bb5262d7a00b3b176ed99543b6e715a56d1a09f1
+      KICAD_SOURCE_SHA: 984d9ebb915cfca766b15527c391174a8afaab23
+      KUA_WX_SOURCE_VERSION: 3.4.0+dfsg-2~kicad26.04.1
+      KICAD_NIGHTLY_PACKAGE_VERSION: 202612241626+984d9ebb91~194~ubuntu26.04.1
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Fetch the pinned KUA source
+        run: |
+          set -euo pipefail
+          mkdir -p .cache
+          git init .cache/kua
+          git -C .cache/kua remote add origin https://github.com/Uhrendoktor/kicad-unstable-api.git
+          git -C .cache/kua fetch --depth=1 origin "$KUA_COMMIT"
+          git -C .cache/kua checkout --detach FETCH_HEAD
+          test "$(git -C .cache/kua rev-parse HEAD)" = "$KUA_COMMIT"
+
+      - name: Refresh Ubuntu package index
+        timeout-minutes: 4
+        run: |
+          timeout 210s apt-get -o Acquire::http::Timeout=30 \
+            -o Acquire::https::Timeout=30 -o Acquire::Retries=2 update
+
+      - name: Install KiCad proxy and live-editor prerequisites
+        timeout-minutes: 24
+        run: |
+          set -eu
+          packages="
+            ca-certificates curl software-properties-common build-essential cmake ninja-build git
+            gettext pkg-config glslang-tools libbz2-dev libcairo2-dev libglu1-mesa-dev
+            libgl1-mesa-dev libglew-dev libx11-dev mesa-common-dev python3-dev libboost-locale-dev
+            libglm-dev libcurl4-openssl-dev libgtk-3-dev libngspice0-dev ngspice-dev
+            libocct-modeling-algorithms-dev libocct-modeling-data-dev
+            libocct-data-exchange-dev libocct-visualization-dev
+            libocct-foundation-dev libocct-ocaf-dev unixodbc-dev zlib1g-dev
+            shared-mime-info libgit2-dev libsecret-1-dev libnng-dev
+            libprotobuf-dev protobuf-compiler swig python3-pip python3-venv
+            libzstd-dev libspnav-dev libpoppler-glib-dev libsqlite3-dev xvfb xauth xdotool strace
+          "
+          apt_options="-o Acquire::http::Timeout=30
+            -o Acquire::https::Timeout=30
+            -o Acquire::Retries=3
+            -o Dpkg::Use-Pty=0"
+          for attempt in 1 2; do
+            if timeout 330s env DEBIAN_FRONTEND=noninteractive \
+                apt-get $apt_options install -y --no-install-recommends $packages; then
+              exit 0
+            fi
+            if [ "$attempt" -eq 1 ]; then
+              dpkg --configure -a
+              timeout 180s env DEBIAN_FRONTEND=noninteractive \
+                apt-get $apt_options --fix-broken install -y --no-install-recommends
+              timeout 90s apt-get -o Acquire::http::Timeout=30 \
+                -o Acquire::https::Timeout=30 -o Acquire::Retries=3 update
+            fi
+          done
+          echo "::error::Could not install pinned KiCad live-editor prerequisites"
+          exit 1
+
+      - name: Enable the official KiCad nightly PPA
+        timeout-minutes: 4
+        run: |
+          set -eu
+          add-apt-repository --yes --enable-source ppa:kicad/kicad-dev-nightly
+          timeout 210s apt-get -o Acquire::http::Timeout=30 \
+            -o Acquire::https::Timeout=30 -o Acquire::Retries=2 update
+
+      - name: Install the exact KiCad nightly runtime
+        run: |
+          set -eu
+          package="$(printf 'kicad-nightly_%s_amd64.deb' "$KICAD_NIGHTLY_PACKAGE_VERSION")"
+          package_url="https://deb.kicad.org/kicad-dev-nightly/ubuntu/pool/main/k/kicad/$package"
+          curl --fail --location --retry 3 --retry-delay 2 "$package_url" --output "/tmp/$package"
+          test "$(dpkg-deb --field "/tmp/$package" Package)" = "kicad-nightly"
+          test "$(dpkg-deb --field "/tmp/$package" Architecture)" = "amd64"
+          case "$(dpkg-deb --field "/tmp/$package" Version)" in
+            *984d9ebb91*) ;;
+            *) echo "::error::KiCad runtime package does not match the pinned source SHA"; exit 1 ;;
+          esac
+          DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends "/tmp/$package"
+          test "$(dpkg-query -W -f='%v' kicad-nightly)" = "$KICAD_NIGHTLY_PACKAGE_VERSION"
+
+      - name: Restore matching wxWidgets development packages
+        id: wx-dev
+        uses: actions/cache/restore@v4
+        with:
+          path: .cache/wx-dev
+          key: clippy-live-wx-ubuntu26-amd64-3.4.0-dfsg-kicad26.04.1
+
+      - name: Build wxWidgets 3.4 development packages matching KiCad
+        if: steps.wx-dev.outputs.cache-hit != 'true'
+        timeout-minutes: 35
+        run: |
+          set -eu
+          wx_source_version="$KUA_WX_SOURCE_VERSION"
+          test "$(dpkg-query -W -f='%v' libwxgtk3.4-0)" = "$wx_source_version"
+          export DEB_BUILD_OPTIONS=nocheck
+          apt-get build-dep -y "wxwidgets3.4=$wx_source_version"
+          work_dir="$GITHUB_WORKSPACE/.cache/wxwidgets3.4"
+          mkdir -p "$work_dir"
+          cd "$work_dir"
+          apt-get source "wxwidgets3.4=$wx_source_version"
+          source_dir="$(find "$work_dir" -mindepth 1 -maxdepth 1 -type d -name 'wxwidgets3.4-*' -print -quit)"
+          test -n "$source_dir"
+          cd "$source_dir"
+          dpkg-buildpackage -b -us -uc -j2
+          mkdir -p "$GITHUB_WORKSPACE/.cache/wx-dev"
+          cp "$work_dir"/wx3.4-headers_*_all.deb \
+             "$work_dir"/libwxgtk3.4-dev_*_amd64.deb \
+             "$work_dir"/libwxgtk-webview3.4-dev_*_amd64.deb \
+             "$GITHUB_WORKSPACE/.cache/wx-dev/"
+
+      - name: Install and verify wxWidgets 3.4 headers and libraries
+        run: |
+          set -eu
+          wx_source_version="$KUA_WX_SOURCE_VERSION"
+          test "$(dpkg-query -W -f='%v' libwxgtk3.4-0)" = "$wx_source_version"
+          headers_deb="$(find .cache/wx-dev -maxdepth 1 -name 'wx3.4-headers_*_all.deb' -print -quit)"
+          gtk_deb="$(find .cache/wx-dev -maxdepth 1 -name 'libwxgtk3.4-dev_*_amd64.deb' -print -quit)"
+          webview_deb="$(find .cache/wx-dev -maxdepth 1 -name 'libwxgtk-webview3.4-dev_*_amd64.deb' -print -quit)"
+          test -n "$headers_deb" && test -n "$gtk_deb" && test -n "$webview_deb"
+          for package in "$headers_deb" "$gtk_deb" "$webview_deb"; do
+            test "$(dpkg-deb --field "$package" Version)" = "$wx_source_version"
+          done
+          DEBIAN_FRONTEND=noninteractive apt-get remove -y libwxgtk3.2-dev libwxgtk-webview3.2-dev
+          DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends "$headers_deb" "$gtk_deb" "$webview_deb"
+          test "$(wx-config --version)" = "3.4.0"
+          case "$(wx-config --cxxflags)" in *"/wx-3.4"*) ;; *) echo "::error::wx-config does not select wxWidgets 3.4"; exit 1 ;; esac
+          case "$(wx-config --libs core,base,aui)" in *"wx_gtk3u_core-3.4"*) ;; *) echo "::error::wx-config does not select wxWidgets 3.4 libraries"; exit 1 ;; esac
+
+      - name: Save wxWidgets development packages
+        if: steps.wx-dev.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: .cache/wx-dev
+          key: clippy-live-wx-ubuntu26-amd64-3.4.0-dfsg-kicad26.04.1
+
+      - name: Fetch and configure the exact KiCad source metadata
+        run: |
+          set -eu
+          git init .cache/kicad-source
+          git -C .cache/kicad-source remote add origin https://github.com/KiCad/kicad-source-mirror.git
+          git -C .cache/kicad-source fetch --depth=1 origin "$KICAD_SOURCE_SHA"
+          git -C .cache/kicad-source checkout --detach FETCH_HEAD
+          test "$(git -C .cache/kicad-source rev-parse HEAD)" = "$KICAD_SOURCE_SHA"
+          cmake -S .cache/kicad-source -B .cache/kicad-build -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_EXPORT_COMPILE_COMMANDS=ON \
+            -DKICAD_USE_CMAKE_FINDPROTOBUF=ON \
+            -DKICAD_USE_PCH=OFF \
+            -DKICAD_SCRIPTING_WXPYTHON=OFF \
+            -DKICAD_BUILD_QA_TESTS=OFF \
+            -DKICAD_BUILD_I18N=OFF
+          python3 .cache/kua/tools/export_wx_build_config.py \
+            --wx-config "$(command -v wx-config)" \
+            --cmake-cache .cache/kicad-build/CMakeCache.txt \
+            --compile-commands .cache/kicad-build/compile_commands.json \
+            --output .cache/kicad-build/kua-wx-build-config.json
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+          metadata = json.loads(Path(".cache/kicad-build/kua-wx-build-config.json").read_text())
+          wx = metadata["wxwidgets"]
+          assert wx["version"] == "3.4.0", wx
+          assert any("/wx-3.4" in item for item in wx["include_dirs"]), wx
+          assert not any("/wx-3.2" in item for item in wx["include_dirs"]), wx
+          assert any("wx_gtk3u_core-3.4" in item for item in wx["libraries"]), wx
+          print("Verified exported wxWidgets 3.4 metadata")
+          PY
+
+      - name: Locate exact Eeschema and PCB Editor installation paths
+        run: |
+          set -eu
+          eeschema_kiface="$(find /usr/lib /usr/local/lib -name _eeschema.kiface -print -quit)"
+          pcbnew_kiface="$(find /usr/lib /usr/local/lib -name _pcbnew.kiface -print -quit)"
+          test -n "$eeschema_kiface" && test -n "$pcbnew_kiface"
+          eeschema_dir="$(dirname "$eeschema_kiface")"
+          pcbnew_dir="$(dirname "$pcbnew_kiface")"
+          eeschema_bin="$(find "$eeschema_dir" -maxdepth 3 -type f -name eeschema -executable -print -quit)"
+          pcbnew_bin="$(find "$pcbnew_dir" -maxdepth 3 -type f -name pcbnew -executable -print -quit)"
+          test -n "$eeschema_bin" && test -n "$pcbnew_bin"
+          gal_lib="$(find /usr/lib /usr/local/lib -name 'libkigal.so*' -print -quit)"
+          test -n "$gal_lib"
+          mkdir -p .cache/kicad-build/common/gal
+          ln -sfn "$gal_lib" .cache/kicad-build/common/gal/libkigal.so
+          echo "KUA_EESCHEMA_INSTALL_DIR=$eeschema_dir" >> "$GITHUB_ENV"
+          echo "KUA_PCBNEW_INSTALL_DIR=$pcbnew_dir" >> "$GITHUB_ENV"
+          echo "KUA_EESCHEMA_BIN=$eeschema_bin" >> "$GITHUB_ENV"
+          echo "KUA_PCBNEW_BIN=$pcbnew_bin" >> "$GITHUB_ENV"
+          echo "LD_LIBRARY_PATH=$(dirname "$gal_lib")" >> "$GITHUB_ENV"
+          mkdir -p "$RUNNER_TEMP/kua-stock-kifaces"
+          cp "$eeschema_kiface" "$RUNNER_TEMP/kua-stock-kifaces/_eeschema.kiface"
+          cp "$pcbnew_kiface" "$RUNNER_TEMP/kua-stock-kifaces/_pcbnew.kiface"
+          echo "KUA_STOCK_KIFACE_DIR=$RUNNER_TEMP/kua-stock-kifaces" >> "$GITHUB_ENV"
+
+      - name: Build pinned KUA KIFACE proxies
+        run: |
+          set -eu
+          python3 .cache/kua/tools/build_real_kicad_proxy.py --core-only \
+            --kicad-source .cache/kicad-source \
+            --kicad-build .cache/kicad-build \
+            --output-dir build/real-kicad
+          for editor in eeschema pcbnew; do
+            module="build/real-kicad/_$editor.kiface"
+            test -f "$module"
+            if ldd "$module" | grep -q 'not found'; then
+              echo "::error::$module has unresolved runtime libraries"
+              ldd "$module"
+              exit 1
+            fi
+          done
+
+      - name: Build KUA live-editor smoke extension
+        run: |
+          set -eu
+          KUA_KICAD_INCLUDE_DIRS="$(python3 - <<'PY'
+          import json, shlex
+          from pathlib import Path
+          build = Path(".cache/kicad-build").resolve()
+          entries = json.loads((build / "compile_commands.json").read_text())
+          matches = [entry for entry in entries if Path(entry["file"]).as_posix().endswith("eeschema/eeschema.cpp")]
+          if len(matches) != 1:
+              raise SystemExit(f"Expected one Eeschema compile command, found {len(matches)}")
+          entry = matches[0]
+          args = entry.get("arguments") or shlex.split(entry["command"])
+          directory = Path(entry["directory"])
+          includes, index = [], 0
+          while index < len(args):
+              arg, value = args[index], None
+              if arg in ("-I", "-isystem", "-iquote"):
+                  index += 1
+                  if index < len(args): value = args[index]
+              elif arg.startswith("-I") and len(arg) > 2:
+                  value = arg[2:]
+              elif arg.startswith("-isystem") and len(arg) > len("-isystem"):
+                  value = arg[len("-isystem"):]
+              if value:
+                  candidate = Path(value)
+                  if not candidate.is_absolute(): candidate = directory / candidate
+                  resolved = str(candidate.resolve())
+                  if resolved not in includes: includes.append(resolved)
+              index += 1
+          for required in (Path(".cache/kicad-source/include").resolve(), Path(".cache/kicad-source/pcbnew").resolve()):
+              if not required.is_dir(): raise SystemExit(f"Missing pinned KiCad include dir: {required}")
+              if str(required) not in includes: includes.append(str(required))
+          includes = [value for value in includes if Path(value).is_dir()]
+          if not includes: raise SystemExit("No KiCad include dirs extracted")
+          print(";".join(includes))
+          PY
+          )"
+          cmake -S .cache/kua -B build/kua-smoke -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DBUILD_TESTING=ON \
+            -DKUA_SMOKE_WITH_WX=ON \
+            -DKUA_WX_BUILD_CONFIG="$GITHUB_WORKSPACE/.cache/kicad-build/kua-wx-build-config.json" \
+            -DKUA_KICAD_INCLUDE_DIRS="$KUA_KICAD_INCLUDE_DIRS"
+          cmake --build build/kua-smoke --target kua_real_smoke_extension --parallel 2
+          python3 -m venv "$RUNNER_TEMP/kua-venv"
+          "$RUNNER_TEMP/kua-venv/bin/python" -m pip install --disable-pip-version-check ".cache/kua[test]"
+
+      - name: Install Clippy native build toolchain
+        shell: bash
+        run: |
+          set -euo pipefail
+          curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal
+          source "$HOME/.cargo/env"
+          rustup toolchain install stable --profile minimal
+          "$RUNNER_TEMP/kua-venv/bin/python" -m pip install --disable-pip-version-check uv==0.13.15
+          uv="$RUNNER_TEMP/kua-venv/bin/uv"
+          "$uv" venv --python 3.13 --managed-python "$RUNNER_TEMP/clippy-python"
+          python="$RUNNER_TEMP/clippy-python/bin/python"
+          "$uv" pip install --python "$python" pybind11==3.1.0 \
+            -r .cache/kua/tools/python-sdk-codegen-requirements.txt
+          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+          echo "$RUNNER_TEMP/kua-venv/bin" >> "$GITHUB_PATH"
+          echo "$RUNNER_TEMP/clippy-python/bin" >> "$GITHUB_PATH"
+
+      - name: Build the Clippy KUA extension against the exact KiCad and wxWidgets metadata
+        run: |
+          set -eu
+          python="$RUNNER_TEMP/clippy-python/bin/python"
+          cmake -S native -B build/clippy-live -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DKUA_WX_BUILD_CONFIG="$GITHUB_WORKSPACE/.cache/kicad-build/kua-wx-build-config.json" \
+            -DFETCHCONTENT_SOURCE_DIR_KUA="$GITHUB_WORKSPACE/.cache/kua" \
+            -DPython3_EXECUTABLE="$python" \
+            -Dpybind11_DIR="$("$python" -m pybind11 --cmakedir)"
+          cmake --build build/clippy-live --target kicad_clippy_native --parallel 2
+          module_dir="build/clippy-live/plugins/kicad_clippy_native/native/extensions"
+          for name in kicad_clippy_native.so kicad_clippy_native.python.zip kua_python_host.so; do
+            test -f "$module_dir/$name" || {
+              echo "::error::Missing packaged Clippy extension artifact: $module_dir/$name"
+              find build/clippy-live/plugins -maxdepth 5 -type f -print
+              exit 1
+            }
+          done
+          echo "CLIPPY_NATIVE_EXTENSIONS_DIR=$module_dir" >> "$GITHUB_ENV"
+
+      - name: Stage Clippy only in Eeschema's native KUA extension directory
+        run: |
+          set -eu
+          extension_dir="$KUA_EESCHEMA_INSTALL_DIR/kicad-unstable-api/extensions"
+          mkdir -p "$extension_dir"
+          cp "$CLIPPY_NATIVE_EXTENSIONS_DIR/kicad_clippy_native.so" "$extension_dir/"
+          cp "$CLIPPY_NATIVE_EXTENSIONS_DIR/kicad_clippy_native.python.zip" "$extension_dir/"
+          cp "$CLIPPY_NATIVE_EXTENSIONS_DIR/kua_python_host.so" "$extension_dir/"
+          ls -lh "$extension_dir"/kicad_clippy_native* "$extension_dir"/kua_python_host.so
+
+      - name: Run real Eeschema and PCBNew with Clippy auto-lint smoke enabled
+        env:
+          KICAD_CLIPPY_LIVE_SMOKE: "1"
+          KUA_SMOKE_LD_DEBUG: "1"
+        run: |
+          set -eu
+          xvfb-run -a -s "-screen 0 1920x1080x24" \
+            "$RUNNER_TEMP/kua-venv/bin/python" .cache/kua/tools/smoke_real_kicad.py \
+            --eeschema-install-dir "$KUA_EESCHEMA_INSTALL_DIR" \
+            --pcbnew-install-dir "$KUA_PCBNEW_INSTALL_DIR" \
+            --proxy-dir build/real-kicad \
+            --smoke-extension build/kua-smoke/kua_real_smoke_extension.so \
+            --eeschema "$KUA_EESCHEMA_BIN" \
+            --pcbnew "$KUA_PCBNEW_BIN" \
+            --eeschema-arg "$GITHUB_WORKSPACE/tests/fixtures/clippy-live-smoke.kicad_sch" \
+            --pcbnew-arg "$GITHUB_WORKSPACE/.cache/kua/tests/fixtures/modal_properties_smoke.kicad_pcb" \
+            --diagnostics-dir build/clippy-live-diagnostics \
+            --timeout 180 \
+            --graceful-exit \
+            --shutdown-timeout 45 \
+            --allow-existing-extensions
+
+      - name: Assert Clippy native UI, lint, overlay and shutdown markers
+        run: |
+          set -eu
+          log="build/clippy-live-diagnostics/eeschema-process.log"
+          test -f "$log"
+          grep -F "KiCad Clippy live smoke: extension initialized" "$log"
+          grep -F "KiCad Clippy live smoke: Eeschema native menu ready" "$log"
+          lint_line="$(grep -F "KiCad Clippy live smoke: lint complete diagnostics=" "$log" | tail -n 1)"
+          echo "$lint_line"
+          printf '%s\n' "$lint_line" | grep -Eq 'diagnostics=[1-9][0-9]* overlay_marks=[1-9][0-9]*'
+          grep -F "KiCad Clippy live smoke: shutdown" "$log"
+          cmp "$KUA_EESCHEMA_INSTALL_DIR/_eeschema.kiface" "$KUA_STOCK_KIFACE_DIR/_eeschema.kiface"
+          cmp "$KUA_PCBNEW_INSTALL_DIR/_pcbnew.kiface" "$KUA_STOCK_KIFACE_DIR/_pcbnew.kiface"
+
+      - name: Upload live Eeschema acceptance logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: clippy-live-eeschema-diagnostics
+          path: build/clippy-live-diagnostics/
+          if-no-files-found: warn
+          retention-days: 14
