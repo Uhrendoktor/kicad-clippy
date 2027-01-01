@@ -21,6 +21,7 @@ _active_lint = None
 _RESULT_LIMIT_BYTES = 9 * 1024 * 1024
 _SOURCE_POSITION_LIMIT_BYTES = 16 * 1024 * 1024
 _LIVE_SMOKE_ENV = "KICAD_CLIPPY_LIVE_SMOKE"
+_LIVE_REPORT_PATH_ENV = "KICAD_CLIPPY_LIVE_REPORT_PATH"
 
 
 def _live_smoke_enabled():
@@ -36,6 +37,23 @@ def _live_smoke_log(message):
         kua.host.core().log(1, f"KiCad Clippy live smoke: {message}")
     except Exception:  # noqa: BLE001 - smoke breadcrumbs must not alter extension lifecycle.
         _LOG.exception("Could not emit a live Eeschema smoke breadcrumb")
+
+
+def _persist_live_smoke_report(report):
+    """Atomically save the exact Rust report for the opt-in CLI parity check."""
+    if not _live_smoke_enabled():
+        return
+    report_path = os.environ.get(_LIVE_REPORT_PATH_ENV)
+    if not report_path:
+        return
+    target = Path(report_path)
+    target.parent.mkdir(parents=True, exist_ok=True)
+    temporary = target.with_name(f"{target.name}.tmp")
+    temporary.write_text(
+        json.dumps(report, ensure_ascii=False, indent=2, sort_keys=True),
+        encoding="utf-8",
+    )
+    temporary.replace(target)
 
 
 def initialize(native):
@@ -434,6 +452,7 @@ def _consume_lint_result(response_text):
             )
             _ui.status(summary_text)
             if _live_smoke_enabled():
+                _persist_live_smoke_report(report)
                 _live_smoke_log(
                     f"lint complete diagnostics={len(report['diagnostics'])} "
                     f"overlay_marks={overlay_count}"

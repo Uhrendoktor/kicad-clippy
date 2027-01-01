@@ -8,6 +8,7 @@ import sys
 import tempfile
 import types
 import unittest
+from unittest.mock import patch
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -349,6 +350,30 @@ class ExtensionIdentityTests(unittest.TestCase):
         self.assertEqual(rendered[4][1][0:2], ["1", "NOTE"])
         self.assertIsNone(extension._active_lint)
         self.assertEqual(self.ui.notifications, [])
+
+    def test_live_smoke_report_is_persisted_for_cli_parity(self):
+        report = self._report()
+        report_path = Path(self.temp.name) / "nested" / "eeschema-report.json"
+
+        with patch.dict(extension.os.environ, {
+            extension._LIVE_SMOKE_ENV: "1",
+            extension._LIVE_REPORT_PATH_ENV: str(report_path),
+        }):
+            extension._persist_live_smoke_report(report)
+
+        self.assertEqual(json.loads(report_path.read_text(encoding="utf-8")), report)
+        self.assertFalse(report_path.with_name(f"{report_path.name}.tmp").exists())
+
+    def test_live_smoke_report_is_not_persisted_when_disabled(self):
+        report_path = Path(self.temp.name) / "disabled-report.json"
+
+        with patch.dict(extension.os.environ, {
+            extension._LIVE_SMOKE_ENV: "0",
+            extension._LIVE_REPORT_PATH_ENV: str(report_path),
+        }):
+            extension._persist_live_smoke_report(self._report())
+
+        self.assertFalse(report_path.exists())
 
     def test_late_rust_result_is_discarded_after_document_changes(self):
         extension._start_lint()

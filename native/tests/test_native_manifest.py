@@ -165,6 +165,24 @@ class NativeManifestTests(unittest.TestCase):
         self.assertIn("KUA_COMMIT: bb5262d7a00b3b176ed99543b6e715a56d1a09f1", workflow)
         self.assertIn('KICAD_CLIPPY_LIVE_SMOKE: "1"', workflow)
         self.assertIn("clippy-live-smoke.kicad_sch", workflow)
+        self.assertIn('wx_dev_cache="$GITHUB_WORKSPACE/.cache/wx-dev"', workflow)
+        self.assertIn('find "$wx_dev_cache" -maxdepth 1 -type f', workflow)
+        self.assertIn('apt-get install -y --no-install-recommends "$headers_deb"', workflow)
+        self.assertLess(
+            workflow.index("Save wxWidgets development packages"),
+            workflow.index("Install and verify wxWidgets 3.4 headers and libraries"),
+        )
+        self.assertIn(
+            'KICAD_CLIPPY_LIVE_REPORT_PATH: "${{ github.workspace }}/build/clippy-live-report.json"',
+            workflow,
+        )
+        self.assertIn("cargo build --release --locked --bin kicad-clippy", workflow)
+        self.assertIn(
+            'build/clippy-live/cargo-target/release/kicad-clippy lint "$fixture" --skip-erc --format json',
+            workflow,
+        )
+        self.assertIn("if eeschema != cli:", workflow)
+        self.assertIn("expected_status = 1 if cli[\"summary\"][\"errors\"] else 0", workflow)
         self.assertIn("smoke_real_kicad.py", workflow)
         self.assertLess(
             workflow.index("Install KiCad proxy and live-editor prerequisites"),
@@ -179,6 +197,11 @@ class NativeManifestTests(unittest.TestCase):
         cpp = (NATIVE / "clippy_ui.cpp").read_text(encoding="utf-8")
 
         self.assertIn('_LIVE_SMOKE_ENV = "KICAD_CLIPPY_LIVE_SMOKE"', extension)
+        self.assertIn(
+            '_LIVE_REPORT_PATH_ENV = "KICAD_CLIPPY_LIVE_REPORT_PATH"',
+            extension,
+        )
+        self.assertIn("_persist_live_smoke_report(report)", extension)
         self.assertIn('if not _live_smoke_enabled():', extension)
         self.assertIn('kua.host.core().log(1, f"KiCad Clippy live smoke: {message}")', extension)
         self.assertIn('_live_smoke_log("Eeschema native menu ready")', extension)
