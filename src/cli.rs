@@ -283,7 +283,7 @@ fn lint(request: &LintRequest, format: OutputFormat) -> Result<ExitCode, CliErro
         });
     }
 
-    let (output, schematic) = build_lint_output(&request)?;
+    let (output, schematic) = build_lint_output(request)?;
     render_output(OutputFormat::Text, &output, schematic.source())
 }
 
