@@ -81,7 +81,7 @@ class NativeManifestTests(unittest.TestCase):
     def test_feature_branch_runs_once_through_pull_request_ci(self):
         workflow = (ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
         push_block = workflow.split("  push:\n", 1)[1].split("\n\npermissions:", 1)[0]
-        pull_request_types = workflow.split("  pull_request:\\n", 1)[1].split("\\n  push:", 1)[0]
+        pull_request_types = workflow.split("  pull_request:\n", 1)[1].split("\n  push:", 1)[0]
         self.assertNotIn("labeled", pull_request_types)
         self.assertIn("      - main", push_block)
         self.assertNotIn("feat/kua-native-extension-issue-47", push_block)
