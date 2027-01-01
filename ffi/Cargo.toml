@@ -1,0 +1,35 @@
+[package]
+name = "kicad-clippy-ffi"
+description = "C ABI bridge for the kicad-clippy Rust lint library."
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+repository = "https://github.com/Uhrendoktor/kicad-clippy"
+rust-version = "1.85"
+
+[lib]
+name = "kicad_clippy_ffi"
+crate-type = ["staticlib"]
+
+[dependencies]
+kicad-clippy = { path = ".." }
+serde_json = "1.0"
+
+[lints.rust]
+unsafe_code = "allow"
+unsafe_op_in_unsafe_fn = "deny"
+warnings = "deny"
+missing_docs = "deny"
+unused_must_use = "deny"
+
+[lints.clippy]
+all = { level = "deny", priority = -1 }
+pedantic = { level = "deny", priority = -1 }
+nursery = { level = "deny", priority = -1 }
+cargo = { level = "deny", priority = -1 }
+unwrap_used = "deny"
+expect_used = "deny"
+panic = "deny"
+todo = "deny"
+unimplemented = "deny"
+dbg_macro = "deny"

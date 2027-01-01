@@ -5,7 +5,7 @@ include(FetchContent)
 
 # Keep the consumer pinned to the same KUA revision used by kicad-blocks.
 # Override FETCHCONTENT_SOURCE_DIR_KUA with a local checkout when developing.
-set(KUA_PINNED_COMMIT "52c88e040f9ba73532a2d79834377f0608699ebc")
+set(KUA_PINNED_COMMIT "bb5262d7a00b3b176ed99543b6e715a56d1a09f1")
 FetchContent_Declare(kua
     GIT_REPOSITORY https://github.com/Uhrendoktor/kicad-unstable-api.git
     GIT_TAG ${KUA_PINNED_COMMIT}

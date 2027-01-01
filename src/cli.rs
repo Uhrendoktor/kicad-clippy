@@ -361,7 +361,7 @@ pub(crate) fn build_lint_output(
         &schematic,
         netlist.as_ref(),
         board.as_ref(),
-        strict,
+        request.strict,
     )?);
     diagnostics = apply_optional_rule_policy(request.policy.as_deref(), diagnostics)?;
     let summary = Summary::from_diagnostics(&diagnostics);
