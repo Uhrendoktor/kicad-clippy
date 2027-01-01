@@ -4,9 +4,12 @@ This directory contains the first KUA-native integration slice. The standalone
 Rust CLI remains the canonical linter; this extension provides an Eeschema menu
 and runs that executable in KUA's private one-shot worker process.
 
-The current prototype reports a compact summary in a native wxWidgets dialog.
-A dockable, filterable diagnostics pane and diagnostic-to-item navigation are
-subsequent milestones.
+The C++/wxWidgets binding provides a bottom-docked diagnostics pane with a
+native table and detail view. It displays the normalized CLI summary and
+diagnostic context, including source byte spans and related item UUIDs. The
+pane is created and tracked through KUA window/AUI clients; its event handlers
+do not retain the editor binding. Filtering, cancellation and diagnostic-to-
+item navigation are still subsequent milestones.
 
 ## Build prerequisites
 
@@ -76,7 +79,14 @@ back to PATH only after checking the packaged location.
   allowed to finish; process cancellation is not implemented in this slice.
 - Root-schematic path behavior from a child-sheet context still requires a
   live KiCad acceptance test before it is treated as a supported contract.
-- The first dialog is a temporary result surface, not the final diagnostics UI.
+- The diagnostics pane displays source spans as half-open UTF-8 byte offsets.
+  They are not character offsets and are not yet mapped to editor positions.
+- Diagnostic rows are informational only in this slice. Selection/focus
+  navigation, severity/rule filtering and a per-run cancel control are not yet
+  implemented.
+- Closing/resetting the editor tears down the KUA-managed pane and its Python
+  result directory; cancelling an already-running child process is not yet
+  supported.
 
 Run the portable worker and manifest tests with:
 

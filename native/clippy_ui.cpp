@@ -71,7 +71,7 @@ class Editor final : public wxEvtHandler
     kua::editor_frame_handle editor_frame;
     kua::aui_manager_handle report_manager;
     kua::window_handle report_panel_handle;
-    DiagnosticDetails report_details;
+    std::shared_ptr<DiagnosticDetails> report_details = std::make_shared<DiagnosticDetails>();
     bool closed{};
 
     void create_report_pane()
@@ -124,13 +124,18 @@ class Editor final : public wxEvtHandler
         panel->SetSizer(layout);
         panel->SetMinSize(panel->FromDIP(wxSize(560, 260)));
 
-        list->Bind(wxEVT_LIST_ITEM_SELECTED, [this](wxListEvent& event) {
-            auto* control = report_detail.get();
+        // The native child control owns this event binding. Capture a weak control
+        // reference and shared copied strings, never the Editor instance.
+        const wxWeakRef<wxTextCtrl> detail_weak(detail);
+        const auto detail_snapshot = report_details;
+        list->Bind(wxEVT_LIST_ITEM_SELECTED, [detail_weak, detail_snapshot](wxListEvent& event) {
+            auto* control = detail_weak.get();
             if (!control)
                 return;
             const long index = event.GetIndex();
-            if (index >= 0 && static_cast<std::size_t>(index) < report_details.size())
-                control->ChangeValue(wxString::FromUTF8(report_details[static_cast<std::size_t>(index)]));
+            const auto& details = *detail_snapshot;
+            if (index >= 0 && static_cast<std::size_t>(index) < details.size())
+                control->ChangeValue(wxString::FromUTF8(details[static_cast<std::size_t>(index)].c_str()));
         });
 
         KUA_AuiPaneOptions options{};
@@ -303,7 +308,7 @@ class Editor final : public wxEvtHandler
         if (!report_panel)
             create_report_pane();
 
-        report_details = details;
+        *report_details = details;
         if (auto* control = report_summary.get())
             control->SetLabel(wxString::FromUTF8(summary.c_str()));
         auto* list = report_rows.get();

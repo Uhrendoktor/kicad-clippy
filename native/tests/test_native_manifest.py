@@ -61,6 +61,14 @@ class NativeManifestTests(unittest.TestCase):
         self.assertIn("render_report", cpp)
         self.assertIn("wxListCtrl", cpp)
         self.assertIn("wxTextCtrl", cpp)
+        binding_start = cpp.index("list->Bind(wxEVT_LIST_ITEM_SELECTED")
+        binding_end = cpp.index("});", binding_start)
+        selection_binding = cpp[binding_start:binding_end]
+
+        self.assertIn("wxWeakRef<wxTextCtrl>", selection_binding)
+        self.assertIn("[detail_weak, detail_snapshot]", selection_binding)
+        self.assertNotIn("[this]", selection_binding)
+        self.assertIn("std::shared_ptr<DiagnosticDetails>", cpp)
 
 if __name__ == "__main__":
     unittest.main()

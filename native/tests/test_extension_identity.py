@@ -63,6 +63,7 @@ class FakeUi:
     def __init__(self):
         self.status_text = None
         self.scheduled = []
+        self.closed = False
 
     def status(self, value):
         self.status_text = value
@@ -71,7 +72,7 @@ class FakeUi:
         self.scheduled.append(milliseconds)
 
     def close(self):
-        pass
+        self.closed = True
 
 
 class ExtensionIdentityTests(unittest.TestCase):
@@ -149,6 +150,20 @@ class ExtensionIdentityTests(unittest.TestCase):
         self.assertEqual(self.native.arguments, None)
         self.assertEqual(extension._workers, [])
 
+
+    def test_editor_reset_cleans_pending_worker_directory_and_ui(self):
+        extension._start_lint()
+        worker_directory = Path(extension._workers[0]["directory"].name)
+
+        self.assertTrue(worker_directory.is_dir())
+        self.assertEqual(len(extension._workers), 1)
+
+        extension.on_editor_reset()
+
+        self.assertTrue(self.ui.closed)
+        self.assertIsNone(extension._ui)
+        self.assertEqual(extension._workers, [])
+        self.assertFalse(worker_directory.exists())
 
     def test_format_report_retains_full_diagnostic_context_and_byte_spans(self):
         report = {
