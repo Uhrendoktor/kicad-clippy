@@ -233,9 +233,11 @@ def _format_report(report):
                         description,
                     ])
 
-        # A rule-level location is useful when there is no related item
-        # geometry. Never infer a sheet path for a diagnostic that omitted one.
-        if not diagnostic_marks and diagnostic_point:
+        # Preserve the diagnostic-level point when related UUID entries have
+        # no coordinate. KUA may not resolve a UUID to a usable native box;
+        # the concrete rule location is then the safe fallback marker.
+        has_related_coordinate = any(mark[9] and mark[10] for mark in diagnostic_marks)
+        if diagnostic_point and not has_related_coordinate:
             diagnostic_marks.append([
                 str(diagnostic_index),
                 severity,

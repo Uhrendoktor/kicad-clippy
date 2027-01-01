@@ -110,6 +110,15 @@ class NativeManifestTests(unittest.TestCase):
         self.assertIn("editor.active_scope()", cpp)
         self.assertIn("scope->document_uuid != document_uuid", cpp)
         self.assertIn("scoped_sheet_path != scope->sheet_path", cpp)
+        self.assertIn("if (!visible(diagnostic_index, *visible_indices))", cpp)
+        self.assertLess(
+            cpp.index("if (!visible(diagnostic_index, *visible_indices))"),
+            cpp.index("if (scoped_sheet_path.empty() || scoped_sheet_path != scope->sheet_path)"),
+        )
+        self.assertNotIn(
+            "!visible(diagnostic_index, *visible_indices) || mark[6] != scope->sheet_path",
+            cpp,
+        )
         self.assertIn("editor.bounds(item)", cpp)
         self.assertIn("editor.sheet_paths(root_uuid)", cpp)
         self.assertIn("left.size() < right.size()", cpp)
@@ -137,6 +146,7 @@ class NativeManifestTests(unittest.TestCase):
         self.assertIn("overlay_state->needs_scope_poll()", cpp)
         self.assertIn("timer.StartOnce(250)", cpp)
         self.assertIn("Redraw even when the same diagnostic", cpp)
+        self.assertIn("has_related_coordinate = any(mark[9] and mark[10] for mark in diagnostic_marks)", extension)
         self.assertIn('diagnostic_marks.append', extension)
         self.assertNotIn("ui_canvas_query_unique_item_candidate", cpp)
 

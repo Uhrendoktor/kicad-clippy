@@ -316,7 +316,7 @@ class DiagnosticOverlayController final
                 *diagnostic_number > static_cast<double>(std::numeric_limits<std::size_t>::max()))
                 continue;
             const std::size_t diagnostic_index = static_cast<std::size_t>(*diagnostic_number);
-            if (!visible(diagnostic_index, *visible_indices) || mark[6] != scope->sheet_path)
+            if (!visible(diagnostic_index, *visible_indices))
                 continue;
 
             const std::string severity = mark[1];
