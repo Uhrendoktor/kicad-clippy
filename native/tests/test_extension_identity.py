@@ -59,8 +59,8 @@ class FakeUi:
     def status(self, value):
         self.status_text = value
 
-    def render_report(self, summary, rows, details, document_uuid, navigation, marks):
-        self.rendered_reports.append((summary, rows, details, document_uuid, navigation, marks))
+    def render_report(self, summary, rows, details, document_uuid, marks):
+        self.rendered_reports.append((summary, rows, details, document_uuid, marks))
 
     def notify(self, message, error):
         self.notifications.append((message, error))
@@ -220,17 +220,13 @@ class ExtensionIdentityTests(unittest.TestCase):
             "ERROR", "ERC/RELATED", "related-item fixture", "/root/child-sheet", "No"
         ])
         self.assertEqual(rendered[3], "root-document-uuid")
-        self.assertEqual(
-            rendered[4],
-            [[["Pin", "related-item-uuid", "/root/child-sheet"]], []],
-        )
-        self.assertEqual(len(rendered[5]), 2)
-        self.assertEqual(rendered[5][0], [
+        self.assertEqual(len(rendered[4]), 2)
+        self.assertEqual(rendered[4][0], [
             "0", "ERROR", "ERC/RELATED", "related-item fixture",
             "A pin is not connected.", "Connect the wire to the pin.",
             "/root/child-sheet", "0", "related-item-uuid", "4.5", "8.25", "Pin",
         ])
-        self.assertEqual(rendered[5][1][0:2], ["1", "NOTE"])
+        self.assertEqual(rendered[4][1][0:2], ["1", "NOTE"])
         self.assertIsNone(extension._active_lint)
         self.assertEqual(self.ui.notifications, [])
 

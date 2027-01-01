@@ -290,11 +290,9 @@ def _consume_lint_result(response_text):
         if snapshot is None or not _same_document(snapshot):
             _LOG.info("Discarding Rust lint results for a document/source snapshot that is no longer active")
             return
-        summary_text, rows, details, navigation, marks = _format_report(report)
+        summary_text, rows, details, _navigation, marks = _format_report(report)
         if _ui is not None:
-            _ui.render_report(
-                summary_text, rows, details, snapshot["document_uuid"], navigation, marks
-            )
+            _ui.render_report(summary_text, rows, details, snapshot["document_uuid"], marks)
             _ui.status(summary_text)
     except Exception as error:  # noqa: BLE001 - contain malformed library replies at the native boundary.
         _LOG.exception("Could not consume Rust lint library response")

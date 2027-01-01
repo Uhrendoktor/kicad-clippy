@@ -68,10 +68,7 @@ class NativeManifestTests(unittest.TestCase):
         selection_binding = cpp[binding_start:binding_end]
 
         self.assertIn("const wxWeakRef<wxTextCtrl> detail_weak(detail);", cpp)
-        self.assertIn(
-            "[detail_weak, details_snapshot, visible_snapshot, navigation_snapshot,", selection_binding
-        )
-        self.assertIn("related_choice_weak, focus_related_weak]", selection_binding)
+        self.assertIn("[detail_weak, details_snapshot, visible_snapshot]", selection_binding)
         self.assertNotIn("[this]", selection_binding)
         self.assertIn("std::shared_ptr<DiagnosticDetails>", cpp)
 
@@ -86,30 +83,47 @@ class NativeManifestTests(unittest.TestCase):
         self.assertIn("if (closed || worker_busy == busy)", cpp)
         self.assertIn("void set_busy(bool busy)", cpp)
         self.assertIn('.def("set_busy", &Editor::set_busy', cpp)
-        self.assertIn("_ui.set_busy(True)", extension)
-        self.assertIn("_ui.set_busy(bool(pending))", extension)
+        self.assertIn("_ui.start_lint(request_json)", extension)
+        self.assertIn("std::thread([job, request = request_json]", cpp)
+        self.assertIn("kicad_clippy_lint_json(bytes, request.size())", cpp)
+        self.assertIn('send("lint_complete", response)', cpp)
+        self.assertNotIn("launch_worker", extension)
+        self.assertNotIn("_workers", extension)
+        self.assertNotIn("tempfile", extension)
 
-    def test_related_item_navigation_revalidates_exact_active_scope_without_editor_capture(self):
+    def test_native_overlay_draws_scoped_bounds_and_non_consuming_hover_callouts(self):
         cpp = (NATIVE / "clippy_ui.cpp").read_text(encoding="utf-8")
         extension = (NATIVE / "extension.py").read_text(encoding="utf-8")
 
-        self.assertIn("#include <kicad_unstable_api/editor_client.hpp>", cpp)
-        self.assertIn("const auto active_scope = editor.active_scope()", cpp)
-        self.assertIn("active_scope->document_uuid != *document_uuid_snapshot", cpp)
-        self.assertIn("active_scope->sheet_path != target[2]", cpp)
-        self.assertIn("editor.set_selected(item, true)", cpp)
-        self.assertIn("editor.focus(item, 0.2)", cpp)
-        self.assertIn("Open the diagnostic's exact sheet", cpp)
-        self.assertIn("report_navigation", cpp)
-        self.assertIn("diagnostic_navigation.append([description, uuid, sheet_path])", extension)
+        self.assertIn("#include <kicad_unstable_api/graphics_client.hpp>", cpp)
+        self.assertIn("editor.active_scope()", cpp)
+        self.assertIn("scope->document_uuid != document_uuid", cpp)
+        self.assertIn("mark[6] != scope->sheet_path", cpp)
+        self.assertIn("editor.bounds(item)", cpp)
+        self.assertIn("graphics.rectangle(*markings_overlay", cpp)
+        self.assertIn("graphics.circle(*markings_overlay", cpp)
+        self.assertIn("graphics.line(*markings_overlay", cpp)
+        self.assertIn("graphics.bitmap_text(*tooltip_overlay", cpp)
+        self.assertIn("event.world_x", cpp)
+        self.assertIn("event.world_y", cpp)
+        self.assertIn("hit.area < best_area", cpp)
+        self.assertIn("KUA_UI_CANVAS_POINTER_MOVE", cpp)
+        self.assertIn("ui_canvas_input_subscribe", cpp)
+        self.assertIn("ui_canvas_input_unsubscribe", cpp)
+        self.assertIn("return 0;", cpp)
+        self.assertIn("graphics.destroy_overlay(*tooltip_overlay)", cpp)
+        self.assertIn("overlay_state->refresh()", cpp)
+        self.assertIn('diagnostic_marks.append', extension)
+        self.assertNotIn("ui_canvas_query_unique_item_candidate", cpp)
 
-        focus_start = cpp.index("focus_related->Bind(wxEVT_BUTTON")
-        focus_end = cpp.index("});", focus_start)
-        focus_binding = cpp[focus_start:focus_end]
-        self.assertNotIn("[this]", focus_binding)
-        self.assertIn("frame_weak", focus_binding)
-        self.assertIn("visible_snapshot", focus_binding)
-        self.assertIn("navigation_snapshot", focus_binding)
+    def test_kua_root_schematic_path_is_used_for_lint_requests(self):
+        cpp = (NATIVE / "clippy_ui.cpp").read_text(encoding="utf-8")
+        extension = (NATIVE / "extension.py").read_text(encoding="utf-8")
+
+        self.assertIn(".root_schematic_path()", cpp)
+        self.assertIn('.def("root_schematic_path"', cpp)
+        self.assertIn('_ui.root_schematic_path()', extension)
+        self.assertIn('path != snapshot["path"]', extension)
 
     def test_diagnostics_ui_filters_by_severity_and_search_without_editor_capture(self):
         cpp = (NATIVE / "clippy_ui.cpp").read_text(encoding="utf-8")
