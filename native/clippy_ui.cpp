@@ -16,7 +16,6 @@
 #include <pybind11/pybind11.h>
 #include <pybind11/stl.h>
 
-#include <wx/button.h>
 #include <wx/choice.h>
 #include <wx/event.h>
 #include <wx/frame.h>
@@ -65,8 +64,6 @@ struct RustLintJob
     std::string response;
 };
 
-
-{
 bool aui_contains_window(const kua::aui_client& docking, kua::aui_manager_handle manager,
                          kua::window_handle window)
 {

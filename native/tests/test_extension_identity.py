@@ -272,7 +272,7 @@ class ExtensionIdentityTests(unittest.TestCase):
         report["diagnostics"][0].pop("sheet_path")
         report["diagnostics"][0]["related"][0]["location"] = {"x_mm": 1.0, "y_mm": 2.0}
 
-        _, _, _, _, marks = extension._format_report(report)
+        _, _, _, marks = extension._format_report(report)
 
         self.assertEqual(marks, [[
             "1", "NOTE", "SCH010", "point-only fixture", "", "", "/root/child-sheet",

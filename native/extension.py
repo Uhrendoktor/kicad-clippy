@@ -156,7 +156,6 @@ def _format_report(report):
     )
     rows = []
     details = []
-    navigation = []
     marks = []
 
     for diagnostic_index, diagnostic in enumerate(diagnostics):
@@ -201,7 +200,6 @@ def _format_report(report):
         if diagnostic_point:
             lines.append(f"Schematic location: X {diagnostic_point[0]:g} mm, Y {diagnostic_point[1]:g} mm")
 
-        diagnostic_navigation = []
         diagnostic_marks = []
         if isinstance(related, list) and related:
             lines.extend(["", "Related items:"])
@@ -215,8 +213,6 @@ def _format_report(report):
                 related_text = f"- {description}"
                 if uuid:
                     related_text += f" (UUID {uuid})"
-                    if sheet_path:
-                        diagnostic_navigation.append([description, uuid, sheet_path])
                 if related_point:
                     related_text += f" at X {related_point[0]:g} mm, Y {related_point[1]:g} mm"
                 lines.append(related_text)
@@ -258,10 +254,9 @@ def _format_report(report):
         if excluded:
             lines.extend(["", "This finding is marked excluded by KiCad or project configuration."])
         details.append("\n".join(lines))
-        navigation.append(diagnostic_navigation)
         marks.extend(diagnostic_marks)
 
-    return summary_text, rows, details, navigation, marks
+    return summary_text, rows, details, marks
 
 
 def _consume_lint_result(response_text):
@@ -290,7 +285,7 @@ def _consume_lint_result(response_text):
         if snapshot is None or not _same_document(snapshot):
             _LOG.info("Discarding Rust lint results for a document/source snapshot that is no longer active")
             return
-        summary_text, rows, details, _navigation, marks = _format_report(report)
+        summary_text, rows, details, marks = _format_report(report)
         if _ui is not None:
             _ui.render_report(summary_text, rows, details, snapshot["document_uuid"], marks)
             _ui.status(summary_text)

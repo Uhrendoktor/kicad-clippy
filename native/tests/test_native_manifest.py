@@ -97,6 +97,7 @@ class NativeManifestTests(unittest.TestCase):
         extension = (NATIVE / "extension.py").read_text(encoding="utf-8")
 
         self.assertIn("#include <kicad_unstable_api/graphics_client.hpp>", cpp)
+        self.assertNotIn("};\n\n\n{\nbool aui_contains_window", cpp)
         self.assertIn("editor.active_scope()", cpp)
         self.assertIn("scope->document_uuid != document_uuid", cpp)
         self.assertIn("mark[6] != scope->sheet_path", cpp)
@@ -113,7 +114,7 @@ class NativeManifestTests(unittest.TestCase):
         self.assertIn("ui_canvas_input_unsubscribe", cpp)
         self.assertIn("return 0;", cpp)
         self.assertIn("graphics.destroy_overlay(*tooltip_overlay)", cpp)
-        self.assertIn("overlay_state->refresh()", cpp)
+        self.assertIn("overlay_snapshot->refresh()", cpp)
         self.assertIn('diagnostic_marks.append', extension)
         self.assertNotIn("ui_canvas_query_unique_item_candidate", cpp)
 
@@ -124,7 +125,7 @@ class NativeManifestTests(unittest.TestCase):
         self.assertIn(".root_schematic_path()", cpp)
         self.assertIn('.def("root_schematic_path"', cpp)
         self.assertIn('_ui.root_schematic_path()', extension)
-        self.assertIn('path != snapshot["path"]', extension)
+        self.assertIn('_ui.root_schematic_path() != snapshot["path"]', extension)
 
     def test_diagnostics_ui_filters_by_severity_and_search_without_editor_capture(self):
         cpp = (NATIVE / "clippy_ui.cpp").read_text(encoding="utf-8")
