@@ -78,8 +78,8 @@ class FakeUi:
     def set_busy(self, value):
         self.busy_states.append(value)
 
-    def render_report(self, summary, rows, details):
-        self.rendered_reports.append((summary, rows, details))
+    def render_report(self, summary, rows, details, document_uuid, navigation):
+        self.rendered_reports.append((summary, rows, details, document_uuid, navigation))
 
     def notify(self, message, error):
         self.notifications.append((message, error))
@@ -132,7 +132,15 @@ class ExtensionIdentityTests(unittest.TestCase):
         report = {
             "schema_version": "1",
             "summary": {"errors": 0, "warnings": 0, "notes": 0, "excluded": 0},
-            "diagnostics": [],
+            "diagnostics": [
+                {
+                    "code": "ERC/RELATED",
+                    "severity": "note",
+                    "message": "related-item fixture",
+                    "sheet_path": "/root/child-sheet",
+                    "related": [{"description": "Pin", "uuid": "related-item-uuid"}],
+                }
+            ],
         }
         worker["result_file"].write_text(
             json.dumps({"ok": True, "exit_code": 0, "report": report}),
@@ -144,7 +152,14 @@ class ExtensionIdentityTests(unittest.TestCase):
 
         self.assertEqual(self.ui.busy_states, [True, False])
         self.assertEqual(len(self.ui.rendered_reports), 1)
-        self.assertEqual(self.ui.rendered_reports[0][1:], ([], []))
+        self.assertEqual(self.ui.rendered_reports[0][1], [
+            ["NOTE", "ERC/RELATED", "related-item fixture", "/root/child-sheet", "No"]
+        ])
+        self.assertEqual(self.ui.rendered_reports[0][3], "root-document-uuid")
+        self.assertEqual(
+            self.ui.rendered_reports[0][4],
+            [["Pin", "related-item-uuid", "/root/child-sheet"]],
+        )
         self.assertEqual(extension._workers, [])
         self.assertFalse(worker_directory.exists())
         self.assertEqual(self.ui.notifications, [])
