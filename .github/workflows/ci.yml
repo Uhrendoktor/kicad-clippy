@@ -620,8 +620,11 @@ jobs:
           echo "$RUNNER_TEMP/clippy-python/bin" >> "$GITHUB_PATH"
 
       - name: Build the Clippy KUA extension against the exact KiCad and wxWidgets metadata
+        env:
+          RUSTUP_TOOLCHAIN: stable
         run: |
           set -eu
+          rustup show active-toolchain
           python="$RUNNER_TEMP/clippy-python/bin/python"
           cmake -S native -B build/clippy-live -G Ninja \
             -DCMAKE_BUILD_TYPE=Release \

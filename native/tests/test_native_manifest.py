@@ -45,6 +45,16 @@ class NativeManifestTests(unittest.TestCase):
         # CMake separates the executable from its arguments across tokens/lines.
         self.assertIn("build --release --locked", cmake)
 
+    def test_live_clippy_build_uses_installed_rustup_toolchain(self):
+        workflow = (ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
+        step = (
+            "      - name: Build the Clippy KUA extension against the exact KiCad and wxWidgets metadata\n"
+            "        env:\n"
+            "          RUSTUP_TOOLCHAIN: stable\n"
+            "        run: |\n"
+        )
+        self.assertIn(step, workflow)
+
     def test_rust_ffi_archive_links_and_runs_on_supported_host_families(self):
         workflow = (ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
         cmake = (NATIVE / "tests" / "ffi-link-smoke" / "CMakeLists.txt").read_text(encoding="utf-8")
