@@ -114,8 +114,11 @@ Rust workspace. No Clippy executable is staged beside the extension.
   sheet path or without usable geometry remain in the diagnostics list/detail
   view but are not given a guessed position.
 - Hover callouts use copied report strings. Source spans remain half-open UTF-8
-  byte offsets; they are not character offsets and are not yet mapped to editor
-  text positions.
+  byte offsets and are always shown as the authoritative range. When a span
+  belongs to the unchanged root schematic, the extension also derives 1-based
+  line and Unicode-code-point column positions from the snapshotted UTF-8 bytes.
+  Mid-character offsets, different source files and source files above the
+  bounded read limit keep their byte range without an invented line/column.
 - A per-run cancellation control is not implemented. Closing/resetting the
   editor stops UI delivery, clears overlays and unsubscribes canvas input. An
   in-flight Rust call remains on a joinable native worker transferred with

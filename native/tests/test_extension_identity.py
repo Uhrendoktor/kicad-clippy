@@ -268,6 +268,65 @@ class ExtensionIdentityTests(unittest.TestCase):
             ],
         }
 
+    def test_utf8_source_byte_spans_show_code_point_line_and_column(self):
+        source_text = "α\nβx\nz"
+        source_bytes = source_text.encode("utf-8")
+        self.root_schematic.write_bytes(source_bytes)
+        report = self._report()
+        report["schematic"] = str(self.root_schematic)
+        diagnostic = report["diagnostics"][0]
+        diagnostic["source"] = str(self.root_schematic)
+        diagnostic["span"] = {
+            "start": len("α\nβ".encode("utf-8")),
+            "end": len("α\nβx".encode("utf-8")),
+        }
+
+        _, _, details, _ = extension._format_report(
+            report,
+            root_source_path=str(self.root_schematic),
+            root_source_bytes=source_bytes,
+        )
+
+        self.assertIn("Source span (half-open UTF-8 byte offsets): [5, 6)", details[0])
+        self.assertIn(
+            "Source position (1-based line:Unicode-code-point column): 2:2 to 2:3",
+            details[0],
+        )
+
+    def test_utf8_source_mid_character_byte_offset_keeps_bytes_without_fake_column(self):
+        source_bytes = "αx".encode("utf-8")
+        self.root_schematic.write_bytes(source_bytes)
+        report = self._report()
+        report["schematic"] = str(self.root_schematic)
+        diagnostic = report["diagnostics"][0]
+        diagnostic["span"] = {"start": 1, "end": 2}
+
+        _, _, details, _ = extension._format_report(
+            report,
+            root_source_path=str(self.root_schematic),
+            root_source_bytes=source_bytes,
+        )
+
+        self.assertIn("Source span (half-open UTF-8 byte offsets): [1, 2)", details[0])
+        self.assertNotIn("Source position (1-based line:Unicode-code-point column)", details[0])
+
+    def test_source_position_is_not_inferred_for_a_different_source_file(self):
+        source_bytes = "αx".encode("utf-8")
+        self.root_schematic.write_bytes(source_bytes)
+        report = self._report()
+        report["schematic"] = str(self.root_schematic)
+        report["diagnostics"][0]["source"] = str(self.child_schematic)
+        report["diagnostics"][0]["span"] = {"start": 2, "end": 3}
+
+        _, _, details, _ = extension._format_report(
+            report,
+            root_source_path=str(self.root_schematic),
+            root_source_bytes=source_bytes,
+        )
+
+        self.assertIn("Source span (half-open UTF-8 byte offsets): [2, 3)", details[0])
+        self.assertNotIn("Source position (1-based line:Unicode-code-point column)", details[0])
+
     def test_rust_library_result_is_validated_and_rendered(self):
         extension._start_lint()
         response = json.dumps({"ok": True, "exit_code": 1, "report": self._report()})

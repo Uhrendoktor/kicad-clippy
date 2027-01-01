@@ -18,6 +18,7 @@ _native = None
 _ui = None
 _active_lint = None
 _RESULT_LIMIT_BYTES = 9 * 1024 * 1024
+_SOURCE_POSITION_LIMIT_BYTES = 16 * 1024 * 1024
 
 
 def initialize(native):
@@ -161,6 +162,56 @@ def _same_document(snapshot):
         return False
 
 
+def _read_snapshot_source(snapshot):
+    """Read the root schematic bytes only while its lint-start snapshot still matches."""
+    path = Path(snapshot["path"])
+    try:
+        before = path.stat()
+        if (
+            before.st_size != snapshot["source_size"]
+            or before.st_mtime_ns != snapshot["source_mtime_ns"]
+            or before.st_size > _SOURCE_POSITION_LIMIT_BYTES
+        ):
+            return None
+        source_bytes = path.read_bytes()
+        after = path.stat()
+        if (
+            len(source_bytes) != snapshot["source_size"]
+            or after.st_size != snapshot["source_size"]
+            or after.st_mtime_ns != snapshot["source_mtime_ns"]
+        ):
+            return None
+        return source_bytes
+    except OSError:
+        return None
+
+
+def _byte_offset_to_line_column(source_bytes, byte_offset):
+    """Map a UTF-8 byte boundary to a 1-based line and Unicode-code-point column."""
+    if type(byte_offset) is not int or byte_offset < 0 or byte_offset > len(source_bytes):
+        return None
+    try:
+        prefix = source_bytes[:byte_offset].decode("utf-8")
+    except UnicodeDecodeError:
+        # A byte offset in the middle of a multibyte character has no display column.
+        return None
+    normalized = prefix.replace("\r\n", "\n").replace("\r", "\n")
+    line = normalized.count("\n") + 1
+    column = len(normalized.rsplit("\n", 1)[-1]) + 1
+    return line, column
+
+
+def _is_root_source(diagnostic_source, report, root_source_path):
+    """Only map spans from the exact root source whose bytes were snapshotted."""
+    candidate = diagnostic_source or report.get("schematic")
+    if not isinstance(candidate, str) or not candidate:
+        return False
+    try:
+        return Path(candidate).resolve() == Path(root_source_path).resolve()
+    except OSError:
+        return False
+
+
 def _finite_mm(location):
     """Return a finite millimetre coordinate pair, or None for absent/invalid data."""
     if not isinstance(location, dict):
@@ -179,7 +230,7 @@ def _finite_mm(location):
     return float(x_mm), float(y_mm)
 
 
-def _format_report(report):
+def _format_report(report, root_source_path=None, root_source_bytes=None):
     """Convert the JSON report into native rows, detail text and overlay candidates.
 
     Source spans remain explicitly labelled UTF-8 byte offsets. Overlay
@@ -228,14 +279,27 @@ def _format_report(report):
             byte_start = span.get("start")
             byte_end = span.get("end")
             if (
-                isinstance(byte_start, int)
-                and isinstance(byte_end, int)
+                type(byte_start) is int
+                and type(byte_end) is int
                 and byte_start >= 0
                 and byte_end >= byte_start
             ):
                 lines.append(
                     f"Source span (half-open UTF-8 byte offsets): [{byte_start}, {byte_end})"
                 )
+                if (
+                    root_source_path
+                    and root_source_bytes is not None
+                    and _is_root_source(source, report, root_source_path)
+                ):
+                    start_position = _byte_offset_to_line_column(root_source_bytes, byte_start)
+                    end_position = _byte_offset_to_line_column(root_source_bytes, byte_end)
+                    if start_position and end_position:
+                        lines.append(
+                            "Source position (1-based line:Unicode-code-point column): "
+                            f"{start_position[0]}:{start_position[1]} to "
+                            f"{end_position[0]}:{end_position[1]}"
+                        )
         diagnostic_point = _finite_mm(location)
         if diagnostic_point:
             lines.append(f"Schematic location: X {diagnostic_point[0]:g} mm, Y {diagnostic_point[1]:g} mm")
@@ -327,7 +391,18 @@ def _consume_lint_result(response_text):
         if snapshot is None or not _same_document(snapshot):
             _LOG.info("Discarding Rust lint results for a document/source snapshot that is no longer active")
             return
-        summary_text, rows, details, marks = _format_report(report)
+        root_source_bytes = _read_snapshot_source(snapshot)
+        if not _same_document(snapshot):
+            _LOG.info("Discarding Rust lint results because the source changed while resolving byte-span positions")
+            return
+        summary_text, rows, details, marks = _format_report(
+            report,
+            root_source_path=snapshot["path"],
+            root_source_bytes=root_source_bytes,
+        )
+        if not _same_document(snapshot):
+            _LOG.info("Discarding Rust lint results because the source changed while formatting details")
+            return
         if _ui is not None:
             _ui.render_report(summary_text, rows, details, snapshot["document_uuid"], marks)
             _ui.status(summary_text)
