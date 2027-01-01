@@ -65,7 +65,7 @@ class NativeManifestTests(unittest.TestCase):
         binding_end = cpp.index("});", binding_start)
         selection_binding = cpp[binding_start:binding_end]
 
-        self.assertIn("wxWeakRef<wxTextCtrl>", selection_binding)
+        self.assertIn("const wxWeakRef<wxTextCtrl> detail_weak(detail);", cpp)
         self.assertIn("[detail_weak, detail_snapshot]", selection_binding)
         self.assertNotIn("[this]", selection_binding)
         self.assertIn("std::shared_ptr<DiagnosticDetails>", cpp)
