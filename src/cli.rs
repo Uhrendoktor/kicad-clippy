@@ -252,12 +252,12 @@ fn execute(cli: Cli) -> Result<ExitCode, CliError> {
         ),
     }
 }
-/// Loads the schematic and any requested project/profile data, runs native ERC and Rust checks, then renders the normalized findings.
+/// Renders the shared Rust lint implementation using the requested CLI output format.
 ///
 /// # Arguments
 ///
-/// * `schematic_path` — Path to the `.kicad_sch` file being analyzed.
-/// * `options` — Format, ERC, project, profile, policy, and strict-mode inputs for this invocation.
+/// * `request` — Root schematic path and the optional KiCad, project, profile, policy, board and strict-mode settings.
+/// * `format` — Requested text or JSON report format.
 ///
 /// # Returns
 ///
