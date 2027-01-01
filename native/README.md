@@ -101,6 +101,11 @@ Rust workspace. No Clippy executable is staged beside the extension.
 - Linting uses the root schematic file even while a child sheet is active.
   The source must be saved and unmodified; source size, modification time and
   root UUID are rechecked before accepting a result.
+- Before each run, the native C++ dialog exposes the existing CLI request
+  options: skip ERC, project, component-intent profile, rule policy, board,
+  strict profile validation and an explicit `kicad-cli` path/command. Board
+  checks and strict validation require a profile. Empty optional fields are
+  omitted from the Rust request.
 - The default request runs native KiCad ERC as well as the Rust rules. The
   Rust worker runs on a native background thread; the progress gauge pulses
   until the native result is returned to the GUI thread.

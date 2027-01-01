@@ -104,6 +104,67 @@ class ExtensionIdentityTests(unittest.TestCase):
             extension._active_lint["source_mtime_ns"], self.root_schematic.stat().st_mtime_ns
         )
 
+    def test_native_lint_options_map_to_canonical_rust_request(self):
+        options = {
+            "skip_erc": True,
+            "strict": True,
+            "kicad_cli": "kicad-cli-nightly",
+            "project": str(Path(self.temp.name) / 'project "A".kicad_pro'),
+            "profile": str(Path(self.temp.name) / "intent.json"),
+            "policy": str(Path(self.temp.name) / "clippy.toml"),
+            "board": str(Path(self.temp.name) / "board.kicad_pcb"),
+        }
+
+        extension._start_lint(json.dumps(options))
+
+        request = json.loads(self.ui.started_requests[0])
+        self.assertEqual(request, {
+            "schematic": str(self.root_schematic),
+            "skip_erc": True,
+            "strict": True,
+            "kicad_cli": "kicad-cli-nightly",
+            "project": options["project"],
+            "profile": options["profile"],
+            "policy": options["policy"],
+            "board": options["board"],
+        })
+
+    def test_empty_optional_lint_options_are_omitted(self):
+        extension._start_lint(json.dumps({
+            "skip_erc": False,
+            "strict": False,
+            "project": "",
+            "profile": None,
+            "policy": "   ",
+            "board": "",
+            "kicad_cli": "",
+        }))
+
+        self.assertEqual(json.loads(self.ui.started_requests[0]), {
+            "schematic": str(self.root_schematic),
+            "skip_erc": False,
+        })
+
+    def test_strict_and_board_lint_options_require_profile(self):
+        for options in ({"strict": True}, {"board": "board.kicad_pcb"}):
+            with self.subTest(options=options):
+                with self.assertRaisesRegex(ValueError, "requires a component-intent profile"):
+                    extension._start_lint(json.dumps(options))
+                self.assertEqual(self.ui.started_requests, [])
+                self.assertIsNone(extension._active_lint)
+
+    def test_invalid_native_lint_options_are_rejected_before_start(self):
+        for options, message in (
+            ({"skip_erc": "true"}, "skip_erc must be a boolean"),
+            ({"strict": 1}, "strict must be a boolean"),
+            ({"unknown": True}, "Unknown KiCad Clippy option"),
+        ):
+            with self.subTest(options=options):
+                with self.assertRaisesRegex(ValueError, message):
+                    extension._start_lint(json.dumps(options))
+                self.assertEqual(self.ui.started_requests, [])
+                self.assertIsNone(extension._active_lint)
+
     def test_start_lint_rejects_unsaved_document(self):
         self.editor._modified = True
 

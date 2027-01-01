@@ -52,7 +52,7 @@ Select the KiCad CLI executable explicitly with `--kicad-cli PATH` or the `KICAD
 
 ## Native KiCad extension prototype
 
-A KUA-native Eeschema extension is under development. It links the same Rust lint library through a small `extern "C"` static-library boundary; Python supplies lifecycle and result validation only, while C++/wxWidgets owns the UI and background native thread. GAL overlays draw object outlines and coordinate markers with hover callouts on the exact active sheet. Native ERC/netlist export may still invoke `kicad-cli`; Clippy's Rust rules run in-process. See [native build and current limitations](native/README.md). This prototype is not yet a supported release or a replacement for the standalone CLI.
+A KUA-native Eeschema extension is under development. It links the same Rust lint library through a small `extern "C"` static-library boundary; Python supplies lifecycle and result validation only, while C++/wxWidgets owns the UI, lint-options dialog and background native thread. The dialog maps the existing CLI request fields (ERC skip, project, profile, policy, board, strict and `kicad-cli`) into the canonical Rust API. GAL overlays draw object outlines and coordinate markers with hover callouts on the exact active sheet. Native ERC/netlist export may still invoke `kicad-cli`; Clippy's Rust rules run in-process. See [native build and current limitations](native/README.md). This prototype is not yet a supported release or a replacement for the standalone CLI.
 
 ## Code layout
 

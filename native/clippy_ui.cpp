@@ -17,7 +17,11 @@
 #include <pybind11/stl.h>
 
 #include <wx/choice.h>
+#include <wx/checkbox.h>
+#include <wx/button.h>
+#include <wx/dialog.h>
 #include <wx/event.h>
+#include <wx/filedlg.h>
 #include <wx/frame.h>
 #include <wx/gauge.h>
 #include <wx/listctrl.h>
@@ -89,6 +93,50 @@ RetiredWorkerThreads& retired_worker_threads()
 {
     static RetiredWorkerThreads registry;
     return registry;
+}
+
+std::string wx_to_utf8(const wxString& value)
+{
+    const auto buffer = value.ToUTF8();
+    if (!buffer.data())
+        return {};
+    return std::string(buffer.data(), buffer.length());
+}
+
+std::string json_quoted(const std::string& value)
+{
+    constexpr char hex[] = "0123456789abcdef";
+    std::string encoded{"\""};
+    for (const unsigned char character : value) {
+        switch (character) {
+        case '"':
+            encoded += "\\\"";
+            break;
+        case '\\':
+            encoded += "\\\\";
+            break;
+        case '\n':
+            encoded += "\\n";
+            break;
+        case '\r':
+            encoded += "\\r";
+            break;
+        case '\t':
+            encoded += "\\t";
+            break;
+        default:
+            if (character < 0x20) {
+                encoded += "\\u00";
+                encoded.push_back(hex[character >> 4]);
+                encoded.push_back(hex[character & 0x0f]);
+            } else {
+                encoded.push_back(static_cast<char>(character));
+            }
+            break;
+        }
+    }
+    encoded.push_back('"');
+    return encoded;
 }
 
 bool aui_contains_window(const kua::aui_client& docking, kua::aui_manager_handle manager,
@@ -582,6 +630,124 @@ class Editor final : public wxEvtHandler
     std::function<void()> apply_report_filter;
     bool worker_busy{};
     bool closed{};
+    bool option_skip_erc{};
+    bool option_strict{};
+    std::string option_project;
+    std::string option_profile;
+    std::string option_policy;
+    std::string option_board;
+    std::string option_kicad_cli;
+
+    std::string show_lint_options_dialog()
+    {
+        auto* owner = frame.get();
+        if (closed || !owner)
+            throw std::runtime_error("The Eeschema editor has closed.");
+
+        wxDialog dialog(owner, wxID_ANY, "KiCad Clippy lint options", wxDefaultPosition,
+                        owner->FromDIP(wxSize(760, 500)), wxDEFAULT_DIALOG_STYLE | wxRESIZE_BORDER);
+        const int gap = dialog.FromDIP(8);
+        auto* layout = new wxBoxSizer(wxVERTICAL);
+        auto* intro = new wxStaticText(
+            &dialog, wxID_ANY,
+            "Configure the existing Rust linter request. Empty optional paths keep their CLI defaults.");
+        layout->Add(intro, 0, wxEXPAND | wxALL, gap);
+
+        auto* skip_erc = new wxCheckBox(&dialog, wxID_ANY,
+                                       "Skip KiCad ERC (Rust schematic rules still run)");
+        skip_erc->SetValue(option_skip_erc);
+        layout->Add(skip_erc, 0, wxLEFT | wxRIGHT | wxBOTTOM, gap);
+
+        auto* fields = new wxFlexGridSizer(3, gap, gap);
+        fields->AddGrowableCol(1, 1);
+        const auto add_path_field = [&](const wxString& label, const std::string& initial,
+                                        const wxString& title, const wxString& wildcard) {
+            fields->Add(new wxStaticText(&dialog, wxID_ANY, label), 0, wxALIGN_CENTER_VERTICAL);
+            auto* field = new wxTextCtrl(&dialog, wxID_ANY, wxString::FromUTF8(initial.c_str()));
+            fields->Add(field, 1, wxEXPAND);
+            auto* browse = new wxButton(&dialog, wxID_ANY, "Browse…");
+            browse->Bind(wxEVT_BUTTON,
+                         [&dialog, field, title, wildcard](wxCommandEvent&) {
+                             wxFileDialog picker(&dialog, title, wxString(), field->GetValue(), wildcard,
+                                                 wxFD_OPEN | wxFD_FILE_MUST_EXIST);
+                             if (picker.ShowModal() == wxID_OK)
+                                 field->ChangeValue(picker.GetPath());
+                         });
+            fields->Add(browse, 0, wxALIGN_CENTER_VERTICAL);
+            return field;
+        };
+
+        auto* project = add_path_field(
+            "KiCad project (.kicad_pro)", option_project, "Select KiCad project",
+            "KiCad project (*.kicad_pro)|*.kicad_pro|All files (*.*)|*.*");
+        auto* profile = add_path_field(
+            "Component-intent profile (.json)", option_profile, "Select component-intent profile",
+            "JSON profile (*.json)|*.json|All files (*.*)|*.*");
+        auto* policy = add_path_field(
+            "Rule policy (.toml)", option_policy, "Select Clippy rule policy",
+            "TOML policy (*.toml)|*.toml|All files (*.*)|*.*");
+        auto* board = add_path_field(
+            "KiCad board (.kicad_pcb)", option_board, "Select KiCad board",
+            "KiCad board (*.kicad_pcb)|*.kicad_pcb|All files (*.*)|*.*");
+        auto* kicad_cli = add_path_field(
+            "kicad-cli path or command", option_kicad_cli, "Select KiCad CLI executable",
+            "Executable or command path (*.*)|*.*");
+        layout->Add(fields, 0, wxEXPAND | wxLEFT | wxRIGHT | wxBOTTOM, gap);
+
+        auto* strict = new wxCheckBox(&dialog, wxID_ANY,
+                                      "Strict profile validation (requires a component-intent profile)");
+        strict->SetValue(option_strict);
+        layout->Add(strict, 0, wxLEFT | wxRIGHT | wxBOTTOM, gap);
+        auto* hint = new wxStaticText(
+            &dialog, wxID_ANY,
+            "Board checks and strict validation require a profile. The kicad-cli field may be a command name "
+            "resolved through PATH or an explicit executable path.");
+        layout->Add(hint, 0, wxEXPAND | wxLEFT | wxRIGHT | wxBOTTOM, gap);
+
+        auto* buttons = new wxStdDialogButtonSizer();
+        buttons->AddButton(new wxButton(&dialog, wxID_OK));
+        buttons->AddButton(new wxButton(&dialog, wxID_CANCEL));
+        buttons->Realize();
+        layout->Add(buttons, 0, wxEXPAND | wxALL, gap);
+
+        dialog.SetSizer(layout);
+        dialog.SetMinSize(owner->FromDIP(wxSize(650, 430)));
+        dialog.SetSize(owner->FromDIP(wxSize(760, 500)));
+        dialog.Layout();
+        dialog.CentreOnParent();
+
+        while (dialog.ShowModal() == wxID_OK) {
+            const std::string project_path = wx_to_utf8(project->GetValue());
+            const std::string profile_path = wx_to_utf8(profile->GetValue());
+            const std::string policy_path = wx_to_utf8(policy->GetValue());
+            const std::string board_path = wx_to_utf8(board->GetValue());
+            const std::string cli_path = wx_to_utf8(kicad_cli->GetValue());
+            const bool strict_enabled = strict->GetValue();
+
+            if ((strict_enabled || !board_path.empty()) && profile_path.empty()) {
+                wxMessageBox("A component-intent profile is required for strict validation and board checks.",
+                             "KiCad Clippy", wxOK | wxICON_WARNING, &dialog);
+                continue;
+            }
+
+            option_skip_erc = skip_erc->GetValue();
+            option_strict = strict_enabled;
+            option_project = project_path;
+            option_profile = profile_path;
+            option_policy = policy_path;
+            option_board = board_path;
+            option_kicad_cli = cli_path;
+
+            return std::string("{\"skip_erc\":") + (option_skip_erc ? "true" : "false") +
+                   ",\"strict\":" + (option_strict ? "true" : "false") +
+                   ",\"project\":" + json_quoted(option_project) +
+                   ",\"profile\":" + json_quoted(option_profile) +
+                   ",\"policy\":" + json_quoted(option_policy) +
+                   ",\"board\":" + json_quoted(option_board) +
+                   ",\"kicad_cli\":" + json_quoted(option_kicad_cli) + "}";
+        }
+        return {};
+    }
 
     void create_report_pane()
     {
@@ -851,9 +1017,14 @@ class Editor final : public wxEvtHandler
         auto* lint = owned->Append(wxID_ANY, "Lint active schematic…",
                                    "Run kicad-clippy on the saved active schematic");
         owned->Bind(wxEVT_MENU,
-                    [emit = send](wxCommandEvent&) {
-                        if (emit)
-                            emit("lint", "");
+                    [this](wxCommandEvent&) {
+                        try {
+                            const std::string options = show_lint_options_dialog();
+                            if (!options.empty() && send)
+                                send("lint", options);
+                        } catch (const std::exception& error) {
+                            notify(error.what(), true);
+                        }
                     },
                     lint->GetId());
         owned->AppendSeparator();

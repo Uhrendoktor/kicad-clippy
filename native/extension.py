@@ -43,14 +43,57 @@ def on_command(action, value):
     if action != "lint" or _ui is None:
         return
     try:
-        _start_lint()
+        _start_lint(value or "{}")
     except Exception as error:  # noqa: BLE001 - contain failures at the native UI boundary.
         _LOG.exception("Could not start KiCad Clippy")
         if _ui is not None:
             _ui.notify(str(error), True)
 
 
-def _start_lint():
+def _build_lint_request(schematic_path, options_json="{}"):
+    """Validate native dialog values and build the canonical Rust request."""
+    if not isinstance(options_json, str):
+        raise ValueError("KiCad Clippy options must be a JSON string.")
+    try:
+        options = json.loads(options_json or "{}")
+    except json.JSONDecodeError as error:
+        raise ValueError(f"KiCad Clippy options are not valid JSON: {error}") from error
+    if not isinstance(options, dict):
+        raise ValueError("KiCad Clippy options must be a JSON object.")
+
+    allowed = {"skip_erc", "strict", "kicad_cli", "project", "profile", "policy", "board"}
+    unknown = sorted(set(options) - allowed)
+    if unknown:
+        raise ValueError(f"Unknown KiCad Clippy option(s): {', '.join(unknown)}")
+
+    skip_erc = options.get("skip_erc", False)
+    strict = options.get("strict", False)
+    if type(skip_erc) is not bool:
+        raise ValueError("skip_erc must be a boolean.")
+    if type(strict) is not bool:
+        raise ValueError("strict must be a boolean.")
+
+    request = {"schematic": str(schematic_path), "skip_erc": skip_erc}
+    for key in ("kicad_cli", "project", "profile", "policy", "board"):
+        value = options.get(key, "")
+        if value is None:
+            continue
+        if not isinstance(value, str):
+            raise ValueError(f"{key} must be a path or command string.")
+        value = value.strip()
+        if value:
+            request[key] = value
+
+    if strict and "profile" not in request:
+        raise ValueError("Strict profile validation requires a component-intent profile.")
+    if "board" in request and "profile" not in request:
+        raise ValueError("Board checks require a component-intent profile.")
+    if strict:
+        request["strict"] = True
+    return request
+
+
+def _start_lint(options_json="{}"):
     """Call the linked Rust library for the current saved root schematic."""
     global _active_lint
     editor = kua.current_editor
@@ -82,10 +125,7 @@ def _start_lint():
         "source_size": source_stat.st_size,
         "source_mtime_ns": source_stat.st_mtime_ns,
     }
-    request = {
-        "schematic": str(schematic),
-        "skip_erc": False,
-    }
+    request = _build_lint_request(str(schematic), options_json)
     request_json = json.dumps(request, ensure_ascii=False, separators=(",", ":"))
 
     # Store a value-only identity snapshot before starting the native thread.

@@ -45,6 +45,34 @@ class NativeManifestTests(unittest.TestCase):
         # CMake separates the executable from its arguments across tokens/lines.
         self.assertIn("build --release --locked", cmake)
 
+    def test_native_lint_options_dialog_maps_all_existing_cli_request_fields(self):
+        cpp = (NATIVE / "clippy_ui.cpp").read_text(encoding="utf-8")
+        extension = (NATIVE / "extension.py").read_text(encoding="utf-8")
+
+        for include in ("<wx/dialog.h>", "<wx/filedlg.h>", "<wx/checkbox.h>"):
+            self.assertIn(include, cpp)
+        for label in (
+            "Skip KiCad ERC",
+            "KiCad project (.kicad_pro)",
+            "Component-intent profile (.json)",
+            "Rule policy (.toml)",
+            "KiCad board (.kicad_pcb)",
+            "kicad-cli path or command",
+            "Strict profile validation",
+        ):
+            self.assertIn(label, cpp)
+        self.assertIn("show_lint_options_dialog()", cpp)
+        self.assertIn("wxFileDialog picker", cpp)
+        self.assertIn("wxFD_FILE_MUST_EXIST", cpp)
+        self.assertIn("json_quoted(", cpp)
+        self.assertIn('send("lint", options)', cpp)
+        self.assertIn("def _build_lint_request(schematic_path, options_json=\"{}\")", extension)
+        for field in ("skip_erc", "kicad_cli", "project", "profile", "policy", "board", "strict"):
+            self.assertIn(f'"{field}"', cpp)
+            self.assertIn(field, extension)
+        self.assertIn("strict and \"profile\" not in request", extension)
+        self.assertIn('"board" in request and "profile" not in request', extension)
+
     def test_python_runtime_has_no_visual_toolkit_imports(self):
         forbidden = {"tkinter", "wx", "wxPython", "gi"}
         for path in (NATIVE / "extension.py",):
