@@ -217,7 +217,7 @@ def _format_report(report):
                     related_text += f" at X {related_point[0]:g} mm, Y {related_point[1]:g} mm"
                 lines.append(related_text)
 
-                if sheet_path and (uuid or related_point):
+                if uuid or related_point:
                     diagnostic_marks.append([
                         str(diagnostic_index),
                         severity,
@@ -235,7 +235,7 @@ def _format_report(report):
 
         # A rule-level location is useful when there is no related item
         # geometry. Never infer a sheet path for a diagnostic that omitted one.
-        if not diagnostic_marks and sheet_path and diagnostic_point:
+        if not diagnostic_marks and diagnostic_point:
             diagnostic_marks.append([
                 str(diagnostic_index),
                 severity,

@@ -274,10 +274,17 @@ class ExtensionIdentityTests(unittest.TestCase):
 
         _, _, _, marks = extension._format_report(report)
 
-        self.assertEqual(marks, [[
-            "1", "NOTE", "SCH010", "point-only fixture", "", "", "/root/child-sheet",
-            "0", "", "10", "20", "",
-        ]])
+        self.assertEqual(marks, [
+            [
+                "0", "ERROR", "ERC/RELATED", "related-item fixture",
+                "A pin is not connected.", "Connect the wire to the pin.", "",
+                "0", "related-item-uuid", "1", "2", "Pin",
+            ],
+            [
+                "1", "NOTE", "SCH010", "point-only fixture", "", "", "/root/child-sheet",
+                "0", "", "10", "20", "",
+            ],
+        ])
 
 
 if __name__ == "__main__":

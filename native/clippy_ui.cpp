@@ -132,6 +132,7 @@ class DiagnosticOverlayController final
     std::shared_ptr<std::vector<std::size_t>> visible_indices =
         std::make_shared<std::vector<std::size_t>>();
     std::string document_uuid;
+    std::string root_sheet_path;
     std::string drawn_document_uuid;
     std::string drawn_sheet_path;
     std::vector<Hit> hits;
@@ -293,6 +294,11 @@ class DiagnosticOverlayController final
             const std::string& message = mark[3];
             const std::string& explanation = mark[4];
             const std::string& help = mark[5];
+            const std::string& requested_sheet_path = mark[6];
+            const std::string scoped_sheet_path =
+                requested_sheet_path.empty() ? root_sheet_path : requested_sheet_path;
+            if (scoped_sheet_path.empty() || scoped_sheet_path != scope->sheet_path)
+                continue;
             const bool excluded = mark[7] == "1";
             const std::string& uuid = mark[8];
             const auto x_mm = number(mark[9]);
@@ -449,6 +455,15 @@ class DiagnosticOverlayController final
                     const std::shared_ptr<std::vector<std::size_t>>& visible)
     {
         document_uuid = root_uuid;
+        root_sheet_path.clear();
+        kua::editor_client editor(host, frame);
+        if (const auto paths = editor.sheet_paths(root_uuid); paths && !paths->empty()) {
+            const auto root = std::min_element(
+                paths->begin(), paths->end(),
+                [](const std::string& left, const std::string& right) { return left.size() < right.size(); });
+            if (root != paths->end())
+                root_sheet_path = *root;
+        }
         marks = report_marks;
         visible_indices = visible;
         rebuild();
@@ -498,6 +513,7 @@ class DiagnosticOverlayController final
         hits.clear();
         marks->clear();
         visible_indices->clear();
+        root_sheet_path.clear();
     }
 };
 
