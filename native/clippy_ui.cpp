@@ -16,6 +16,7 @@
 #include <wx/choice.h>
 #include <wx/event.h>
 #include <wx/frame.h>
+#include <wx/gauge.h>
 #include <wx/listctrl.h>
 #include <wx/menu.h>
 #include <wx/msgdlg.h>
@@ -71,6 +72,7 @@ class Editor final : public wxEvtHandler
     wxWeakRef<wxSearchCtrl> report_search;
     wxWeakRef<wxChoice> report_severity;
     wxWeakRef<wxStaticText> report_filter_status;
+    wxWeakRef<wxGauge> report_progress;
     Send send;
     const KUA_HostApi* host{};
     kua::editor_frame_handle editor_frame;
@@ -114,6 +116,13 @@ class Editor final : public wxEvtHandler
         auto* summary = new wxStaticText(panel, wxID_ANY, "Run KiCad Clippy to populate diagnostics.");
         summary->SetName("kicad.clippy.diagnostics.summary");
         layout->Add(summary, 0, wxEXPAND | wxALL, gap);
+
+        auto* progress = new wxGauge(panel, wxID_ANY, 100, wxDefaultPosition,
+                                     panel->FromDIP(wxSize(-1, 12)), wxGA_HORIZONTAL);
+        progress->SetName("kicad.clippy.diagnostics.progress");
+        progress->SetToolTip("KiCad Clippy is running in a background worker.");
+        progress->Hide();
+        layout->Add(progress, 0, wxEXPAND | wxLEFT | wxRIGHT | wxBOTTOM, gap);
 
         auto* filter_layout = new wxBoxSizer(wxHORIZONTAL);
         auto* search = new wxSearchCtrl(panel, wxID_ANY);
@@ -289,6 +298,7 @@ class Editor final : public wxEvtHandler
         report_search = search;
         report_severity = severity;
         report_filter_status = filter_status;
+        report_progress = progress;
     }
 
     void show_report_pane()
@@ -387,6 +397,8 @@ class Editor final : public wxEvtHandler
             throw std::runtime_error("KiCad Clippy could not attach its native menu.");
 
         Bind(wxEVT_TIMER, [this](wxTimerEvent&) {
+            if (auto* progress = report_progress.get(); progress && progress->IsShown())
+                progress->Pulse();
             if (send)
                 send("tick", "");
         });
@@ -408,6 +420,36 @@ class Editor final : public wxEvtHandler
             return;
         if (auto* bar = frame->GetStatusBar())
             bar->SetStatusText(wxString::FromUTF8(message.c_str()));
+    }
+
+    void set_busy(bool busy)
+    {
+        if (closed)
+            return;
+        if (busy && !report_panel) {
+            try {
+                create_report_pane();
+            } catch (const std::exception& error) {
+                notify(std::string("Could not create the KiCad Clippy progress pane: ") + error.what(), true);
+                return;
+            }
+        }
+        if (busy) {
+            try {
+                show_report_pane();
+            } catch (const std::exception& error) {
+                notify(std::string("Could not show the KiCad Clippy progress pane: ") + error.what(), true);
+            }
+        }
+        if (auto* progress = report_progress.get()) {
+            progress->Show(busy);
+            if (busy)
+                progress->Pulse();
+            else
+                progress->SetValue(0);
+        }
+        if (auto* panel = report_panel.get())
+            panel->Layout();
     }
 
     void notify(const std::string& message, bool error)
@@ -488,6 +530,7 @@ class Editor final : public wxEvtHandler
         report_search = nullptr;
         report_severity = nullptr;
         report_filter_status = nullptr;
+        report_progress = nullptr;
         frame = nullptr;
         send = {};
     }
@@ -500,6 +543,7 @@ void kua_bind_plugin(py::module_& module)
         .def(py::init<const py::function&>())
         .def("schedule", &Editor::schedule, py::arg("milliseconds"))
         .def("status", &Editor::status, py::arg("message"))
+        .def("set_busy", &Editor::set_busy, py::arg("busy"))
         .def("notify", &Editor::notify, py::arg("message"), py::arg("error") = false)
         .def("render_report", &Editor::render_report, py::arg("summary"), py::arg("rows"), py::arg("details"))
         .def("close", &Editor::close);

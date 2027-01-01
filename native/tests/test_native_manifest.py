@@ -70,6 +70,18 @@ class NativeManifestTests(unittest.TestCase):
         self.assertNotIn("[this]", selection_binding)
         self.assertIn("std::shared_ptr<DiagnosticDetails>", cpp)
 
+    def test_native_progress_indicator_tracks_background_worker_lifecycle(self):
+        cpp = (NATIVE / "clippy_ui.cpp").read_text(encoding="utf-8")
+        extension = (NATIVE / "extension.py").read_text(encoding="utf-8")
+
+        self.assertIn("#include <wx/gauge.h>", cpp)
+        self.assertIn('progress->SetName("kicad.clippy.diagnostics.progress")', cpp)
+        self.assertIn("progress->Pulse()", cpp)
+        self.assertIn("void set_busy(bool busy)", cpp)
+        self.assertIn('.def("set_busy", &Editor::set_busy', cpp)
+        self.assertIn("_ui.set_busy(True)", extension)
+        self.assertIn("_ui.set_busy(bool(pending))", extension)
+
     def test_diagnostics_ui_filters_by_severity_and_search_without_editor_capture(self):
         cpp = (NATIVE / "clippy_ui.cpp").read_text(encoding="utf-8")
 

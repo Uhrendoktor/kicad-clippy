@@ -111,6 +111,7 @@ def _start_lint():
     )
     _ui.status("KiCad Clippy is linting the active schematic…")
     _ui.schedule(100)
+    _ui.set_busy(True)
 
 
 def _same_document(worker):
@@ -265,8 +266,10 @@ def _poll_workers():
             worker["directory"].cleanup()
 
     _workers.extend(pending)
-    if pending and _ui is not None:
-        _ui.schedule(100)
+    if _ui is not None:
+        _ui.set_busy(bool(pending))
+        if pending:
+            _ui.schedule(100)
 
 
 def on_editor_reset():

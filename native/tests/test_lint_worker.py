@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import base64
 import json
 import os
 import sys
@@ -102,6 +103,47 @@ class LintWorkerTests(unittest.TestCase):
 
         with self.assertRaisesRegex(lint_worker.WorkerError, "timeout"):
             self._execute(script, timeout_seconds=0.05)
+
+    def test_subprocess_startup_failure_is_reported(self):
+        with patch("lint_worker.subprocess.run", side_effect=OSError("exec format error")):
+            with self.assertRaisesRegex(lint_worker.WorkerError, "Could not start kicad-clippy: exec format error"):
+                self._execute(Path(self.temp.name) / "unused.py")
+
+    def test_crashed_cli_process_is_reported_with_exit_status_and_stderr(self):
+        script = self._fake_cli(b"", exit_code=139, stderr=b"simulated fatal crash")
+
+        with self.assertRaisesRegex(lint_worker.WorkerError, r"exit status 139.*simulated fatal crash"):
+            self._execute(script)
+
+    @unittest.skipIf(os.name == "nt", "POSIX execute permissions are not meaningful on Windows")
+    def test_non_executable_binary_is_rejected(self):
+        binary = Path(self.temp.name) / "not-executable"
+        binary.write_text("#!/bin/sh\\nexit 0\\n", encoding="utf-8")
+        binary.chmod(0o644)
+
+        with self.assertRaisesRegex(lint_worker.WorkerError, "missing or not executable"):
+            lint_worker.execute_linter(["lint"], executable=binary)
+
+    @unittest.skipUnless(os.name == "posix", "POSIX preserves non-UTF-8 argv with surrogateescape")
+    def test_non_utf8_path_argument_is_forwarded_without_loss(self):
+        raw_path = b"fixture-\\xff.kicad_sch"
+        script = Path(self.temp.name) / "echo_path.py"
+        report_json = json.dumps(sample_report())
+        script.write_text(
+            "import base64, json, os, sys\\n"
+            f"report = json.loads({report_json!r})\\n"
+            "report['path_b64'] = base64.b64encode(os.fsencode(sys.argv[-1])).decode('ascii')\\n"
+            "sys.stdout.write(json.dumps(report))\\n",
+            encoding="utf-8",
+        )
+
+        result = lint_worker.execute_linter(
+            [os.fsdecode(raw_path)],
+            executable=sys.executable,
+            command_prefix=[str(script)],
+        )
+
+        self.assertEqual(base64.b64decode(result["report"]["path_b64"]), raw_path)
 
     def test_report_summary_is_validated(self):
         report = sample_report()

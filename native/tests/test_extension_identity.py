@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import importlib
+import json
 import sys
 import tempfile
 import types
@@ -63,6 +64,9 @@ class FakeUi:
     def __init__(self):
         self.status_text = None
         self.scheduled = []
+        self.busy_states = []
+        self.rendered_reports = []
+        self.notifications = []
         self.closed = False
 
     def status(self, value):
@@ -70,6 +74,15 @@ class FakeUi:
 
     def schedule(self, milliseconds):
         self.scheduled.append(milliseconds)
+
+    def set_busy(self, value):
+        self.busy_states.append(value)
+
+    def render_report(self, summary, rows, details):
+        self.rendered_reports.append((summary, rows, details))
+
+    def notify(self, message, error):
+        self.notifications.append((message, error))
 
     def close(self):
         self.closed = True
@@ -111,6 +124,30 @@ class ExtensionIdentityTests(unittest.TestCase):
         self.assertEqual(self.native.arguments[0], "lint")
         self.assertEqual(self.native.arguments[1], str(self.schematic))
         self.assertEqual(self.ui.scheduled, [100])
+        self.assertEqual(self.ui.busy_states, [True])
+
+    def test_worker_progress_state_stops_after_result_is_consumed(self):
+        extension._start_lint()
+        worker = extension._workers[0]
+        report = {
+            "schema_version": "1",
+            "summary": {"errors": 0, "warnings": 0, "notes": 0, "excluded": 0},
+            "diagnostics": [],
+        }
+        worker["result_file"].write_text(
+            json.dumps({"ok": True, "exit_code": 0, "report": report}),
+            encoding="utf-8",
+        )
+        worker_directory = Path(worker["directory"].name)
+
+        extension._poll_workers()
+
+        self.assertEqual(self.ui.busy_states, [True, False])
+        self.assertEqual(len(self.ui.rendered_reports), 1)
+        self.assertEqual(self.ui.rendered_reports[0][1:], ([], []))
+        self.assertEqual(extension._workers, [])
+        self.assertFalse(worker_directory.exists())
+        self.assertEqual(self.ui.notifications, [])
 
     def test_same_document_accepts_unchanged_unmodified_snapshot(self):
         extension._start_lint()

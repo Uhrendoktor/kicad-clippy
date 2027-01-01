@@ -4,14 +4,15 @@ This directory contains the first KUA-native integration slice. The standalone
 Rust CLI remains the canonical linter; this extension provides an Eeschema menu
 and runs that executable in KUA's private one-shot worker process.
 
-The C++/wxWidgets binding provides a bottom-docked diagnostics pane with a
-native table, severity selector and case-insensitive text search over severity,
-rule, message, sheet and exclusion columns. The detail view displays normalized
-CLI diagnostic context, including source byte spans and related item UUIDs.
-The pane is created and tracked through KUA window/AUI clients; filtering and
-row selection use copied report data and weak window references rather than
-retaining the editor binding. Cancellation and diagnostic-to-item navigation
-remain subsequent milestones.
+The C++/wxWidgets binding provides a bottom-docked diagnostics pane with an
+indeterminate progress gauge while a worker is active, a native table, severity
+selector and case-insensitive text search over severity, rule, message, sheet
+and exclusion columns. The detail view displays normalized CLI diagnostic
+context, including source byte spans and related item UUIDs. The pane is
+created and tracked through KUA window/AUI clients; filtering and row selection
+use copied report data and weak window references rather than retaining the
+editor binding. Process cancellation and diagnostic-to-item navigation remain
+subsequent milestones.
 
 ## Build prerequisites
 
@@ -74,9 +75,12 @@ back to PATH only after checking the packaged location.
 - The initial command invokes kicad-clippy lint FILE --format json, including
   native ERC by default. The worker preserves valid JSON diagnostics even when
   the Rust CLI exits nonzero because active errors were found.
-- The Rust CLI runs in KUA's separate one-shot worker process. The result is
-  discarded if the originating document identity has changed; live KiCad
-  responsiveness and reset behavior still require acceptance testing.
+- The Rust CLI runs in KUA's separate one-shot worker process. While any
+  worker is pending, the native pane displays a pulsing indeterminate progress
+  gauge; it hides after all workers finish, fail or time out. This reports
+  activity, not a measured percentage. Results are discarded if the originating
+  document identity has changed; live KiCad responsiveness and reset behavior
+  still require acceptance testing.
 - Editor reset removes the private result directory. The one-shot process is
   allowed to finish; process cancellation is not implemented in this slice.
 - Root-schematic path behavior from a child-sheet context still requires a
