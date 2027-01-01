@@ -158,6 +158,15 @@ jobs:
           git -C "$RUNNER_TEMP/kua" checkout --detach FETCH_HEAD
           test "$(git -C "$RUNNER_TEMP/kua" rev-parse HEAD)" = "$KUA_COMMIT"
 
+      - name: Test deterministic native overlay hover hit selection
+        shell: bash
+        run: |
+          set -euo pipefail
+          c++ -std=c++17 -Wall -Wextra -Werror -I native \
+            native/tests/overlay_hit_test_test.cpp \
+            -o "$RUNNER_TEMP/overlay_hit_test_test"
+          "$RUNNER_TEMP/overlay_hit_test_test"
+
       - name: Test native worker reaper lifecycle
         shell: bash
         run: |
@@ -181,6 +190,45 @@ jobs:
             -I "$pybind_include" \
             $wx_cxxflags $python_includes \
             native/clippy_ui.cpp
+
+  native-ffi-platform:
+    name: Rust FFI C++ link smoke (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, macos-15, windows-2022]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install stable Rust toolchain
+        shell: bash
+        run: |
+          set -euo pipefail
+          rustup toolchain install stable --profile minimal
+          rustc --version
+          cargo --version
+
+      - name: Build Rust FFI static library
+        shell: bash
+        run: cargo build --release --locked --manifest-path ffi/Cargo.toml
+
+      - name: Link and run native C++ caller
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ "$RUNNER_OS" == "Windows" ]]; then
+            archive="target/release/kicad_clippy_ffi.lib"
+          else
+            archive="target/release/libkicad_clippy_ffi.a"
+          fi
+          test -s "$archive"
+          cmake -S native/tests/ffi-link-smoke -B build/ffi-link-smoke \
+            -DCLIPPY_FFI_ARCHIVE="$archive" \
+            -DCMAKE_BUILD_TYPE=Release
+          cmake --build build/ffi-link-smoke --config Release --parallel 2
+          ctest --test-dir build/ffi-link-smoke -C Release --output-on-failure
 
   native-erc:
     name: Native KiCad ERC smoke test

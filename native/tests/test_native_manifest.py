@@ -45,6 +45,24 @@ class NativeManifestTests(unittest.TestCase):
         # CMake separates the executable from its arguments across tokens/lines.
         self.assertIn("build --release --locked", cmake)
 
+    def test_rust_ffi_archive_links_and_runs_on_supported_host_families(self):
+        workflow = (ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
+        cmake = (NATIVE / "tests" / "ffi-link-smoke" / "CMakeLists.txt").read_text(encoding="utf-8")
+        source = (NATIVE / "tests" / "ffi_link_smoke.cpp").read_text(encoding="utf-8")
+
+        self.assertIn("native-ffi-platform:", workflow)
+        for runner in ("ubuntu-24.04", "macos-15", "windows-2022"):
+            self.assertIn(runner, workflow)
+        self.assertIn("cargo build --release --locked --manifest-path ffi/Cargo.toml", workflow)
+        self.assertIn("kicad_clippy_ffi.lib", workflow)
+        self.assertIn("libkicad_clippy_ffi.a", workflow)
+        self.assertIn("ctest --test-dir build/ffi-link-smoke", workflow)
+        self.assertIn("kicad_clippy_rust_ffi", cmake)
+        self.assertIn("pthread dl m rt", cmake)
+        self.assertIn('#include "../rust_ffi.h"', source)
+        self.assertIn("kicad_clippy_lint_json", source)
+        self.assertIn("kicad_clippy_free_string", source)
+
     def test_native_lint_options_dialog_maps_all_existing_cli_request_fields(self):
         cpp = (NATIVE / "clippy_ui.cpp").read_text(encoding="utf-8")
         extension = (NATIVE / "extension.py").read_text(encoding="utf-8")
@@ -259,6 +277,20 @@ class NativeManifestTests(unittest.TestCase):
         self.assertIn("has_related_coordinate = any(mark[9] and mark[10] for mark in diagnostic_marks)", extension)
         self.assertIn('diagnostic_marks.append', extension)
         self.assertNotIn("ui_canvas_query_unique_item_candidate", cpp)
+
+    def test_native_overlay_hover_hit_selection_is_deterministic(self):
+        cpp = (NATIVE / "clippy_ui.cpp").read_text(encoding="utf-8")
+        header = (NATIVE / "overlay_hit_test.hpp").read_text(encoding="utf-8")
+        test_source = (NATIVE / "tests" / "overlay_hit_test_test.cpp").read_text(encoding="utf-8")
+        workflow = (ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
+
+        self.assertIn('#include "overlay_hit_test.hpp"', cpp)
+        self.assertIn("best_overlay_hit(hits, x, y)", cpp)
+        self.assertIn("smallest diagnostic hit box", header)
+        self.assertIn("diagnostic_index < best_diagnostic", header)
+        self.assertIn("best_overlay_hit(hits, 3.0, 3.0) == std::size_t{2}", test_source)
+        self.assertIn("quiet_NaN()", test_source)
+        self.assertIn("Test deterministic native overlay hover hit selection", workflow)
 
     def test_native_overlay_uses_eeschema_world_units_for_points_and_dimensions(self):
         cpp = (NATIVE / "clippy_ui.cpp").read_text(encoding="utf-8")

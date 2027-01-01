@@ -13,6 +13,7 @@
 #include <kicad_unstable_api/native_editor.hpp>
 #include <kicad_unstable_api/window_client.hpp>
 #include "rust_ffi.h"
+#include "overlay_hit_test.hpp"
 #include "worker_reaper.hpp"
 #include <pybind11/pybind11.h>
 #include <pybind11/stl.h>
@@ -454,20 +455,7 @@ class DiagnosticOverlayController final
             return;
         }
 
-        std::size_t best = std::numeric_limits<std::size_t>::max();
-        double best_area = std::numeric_limits<double>::infinity();
-        std::size_t best_diagnostic = std::numeric_limits<std::size_t>::max();
-        for (std::size_t index = 0; index < hits.size(); ++index) {
-            const auto& hit = hits[index];
-            if (x < hit.left || x > hit.right || y < hit.top || y > hit.bottom)
-                continue;
-            if (hit.area < best_area ||
-                (hit.area == best_area && hit.diagnostic_index < best_diagnostic)) {
-                best = index;
-                best_area = hit.area;
-                best_diagnostic = hit.diagnostic_index;
-            }
-        }
+        const std::size_t best = kicad_clippy::native_detail::best_overlay_hit(hits, x, y);
 
         if (best == std::numeric_limits<std::size_t>::max()) {
             clear_tooltip();
