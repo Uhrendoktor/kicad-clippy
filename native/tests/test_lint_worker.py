@@ -118,7 +118,7 @@ class LintWorkerTests(unittest.TestCase):
     @unittest.skipIf(os.name == "nt", "POSIX execute permissions are not meaningful on Windows")
     def test_non_executable_binary_is_rejected(self):
         binary = Path(self.temp.name) / "not-executable"
-        binary.write_text("#!/bin/sh\\nexit 0\\n", encoding="utf-8")
+        binary.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
         binary.chmod(0o644)
 
         with self.assertRaisesRegex(lint_worker.WorkerError, "missing or not executable"):
@@ -126,14 +126,14 @@ class LintWorkerTests(unittest.TestCase):
 
     @unittest.skipUnless(os.name == "posix", "POSIX preserves non-UTF-8 argv with surrogateescape")
     def test_non_utf8_path_argument_is_forwarded_without_loss(self):
-        raw_path = b"fixture-\\xff.kicad_sch"
+        raw_path = b"fixture-\xff.kicad_sch"
         script = Path(self.temp.name) / "echo_path.py"
         report_json = json.dumps(sample_report())
         script.write_text(
-            "import base64, json, os, sys\\n"
-            f"report = json.loads({report_json!r})\\n"
-            "report['path_b64'] = base64.b64encode(os.fsencode(sys.argv[-1])).decode('ascii')\\n"
-            "sys.stdout.write(json.dumps(report))\\n",
+            "import base64, json, os, sys\n"
+            f"report = json.loads({report_json!r})\n"
+            "report['path_b64'] = base64.b64encode(os.fsencode(sys.argv[-1])).decode('ascii')\n"
+            "sys.stdout.write(json.dumps(report))\n",
             encoding="utf-8",
         )
 
