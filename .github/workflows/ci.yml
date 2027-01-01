@@ -330,7 +330,9 @@ jobs:
             *984d9ebb91*) ;;
             *) echo "::error::KiCad runtime package does not match the pinned source SHA"; exit 1 ;;
           esac
-          if ! DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends "/tmp/$package"; then
+          if DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends "/tmp/$package"; then
+            :
+          else
             install_status=$?
             echo "::error::Apt failed while configuring the pinned KiCad runtime (status $install_status)."
             dpkg --audit || true
