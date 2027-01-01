@@ -5,11 +5,13 @@ Rust CLI remains the canonical linter; this extension provides an Eeschema menu
 and runs that executable in KUA's private one-shot worker process.
 
 The C++/wxWidgets binding provides a bottom-docked diagnostics pane with a
-native table and detail view. It displays the normalized CLI summary and
-diagnostic context, including source byte spans and related item UUIDs. The
-pane is created and tracked through KUA window/AUI clients; its event handlers
-do not retain the editor binding. Filtering, cancellation and diagnostic-to-
-item navigation are still subsequent milestones.
+native table, severity selector and case-insensitive text search over severity,
+rule, message, sheet and exclusion columns. The detail view displays normalized
+CLI diagnostic context, including source byte spans and related item UUIDs.
+The pane is created and tracked through KUA window/AUI clients; filtering and
+row selection use copied report data and weak window references rather than
+retaining the editor binding. Cancellation and diagnostic-to-item navigation
+remain subsequent milestones.
 
 ## Build prerequisites
 
@@ -81,8 +83,10 @@ back to PATH only after checking the packaged location.
   live KiCad acceptance test before it is treated as a supported contract.
 - The diagnostics pane displays source spans as half-open UTF-8 byte offsets.
   They are not character offsets and are not yet mapped to editor positions.
-- Diagnostic rows are informational only in this slice. Selection/focus
-  navigation, severity/rule filtering and a per-run cancel control are not yet
+- Diagnostic rows can be filtered by severity or case-insensitive text search
+  across severity, rule, message, sheet path and exclusion state. The pane
+  distinguishes an empty report from filters with no matches.
+- Selection/focus navigation and a per-run cancel control are not yet
   implemented.
 - Closing/resetting the editor tears down the KUA-managed pane and its Python
   result directory; cancelling an already-running child process is not yet

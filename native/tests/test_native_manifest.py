@@ -70,5 +70,34 @@ class NativeManifestTests(unittest.TestCase):
         self.assertNotIn("[this]", selection_binding)
         self.assertIn("std::shared_ptr<DiagnosticDetails>", cpp)
 
+    def test_diagnostics_ui_filters_by_severity_and_search_without_editor_capture(self):
+        cpp = (NATIVE / "clippy_ui.cpp").read_text(encoding="utf-8")
+
+        self.assertIn("#include <wx/choice.h>", cpp)
+        self.assertIn("#include <wx/searchctrl.h>", cpp)
+        self.assertIn("SetDescriptiveText(\"Search diagnostics\")", cpp)
+        self.assertIn('"All severities"', cpp)
+        self.assertIn("GetStringSelection()", cpp)
+        self.assertIn("GetValue().Lower()", cpp)
+        self.assertIn("wxEVT_TEXT", cpp)
+        self.assertIn("wxEVT_CHOICE", cpp)
+        self.assertIn("report_visible_indices", cpp)
+        self.assertIn("No diagnostics match the current filters.", cpp)
+        self.assertIn("No diagnostics reported.", cpp)
+
+        filter_start = cpp.index("apply_report_filter = [")
+        filter_end = cpp.index("search->Bind(wxEVT_TEXT", filter_start)
+        filter_binding = cpp[filter_start:filter_end]
+        self.assertIn("rows_weak", filter_binding)
+        self.assertIn("details_snapshot", filter_binding)
+        self.assertNotIn("[this]", filter_binding)
+
+        selection_start = cpp.index("list->Bind(wxEVT_LIST_ITEM_SELECTED")
+        selection_end = cpp.index("});", selection_start)
+        selection_binding = cpp[selection_start:selection_end]
+        self.assertIn("visible_snapshot", selection_binding)
+        self.assertNotIn("[this]", selection_binding)
+
+
 if __name__ == "__main__":
     unittest.main()
