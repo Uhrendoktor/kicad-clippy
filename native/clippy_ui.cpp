@@ -8,6 +8,7 @@
 
 #include <kicad_unstable_api/aui_client.hpp>
 #include <kicad_unstable_api/editor_client.hpp>
+#include <kicad_unstable_api/graphics_client.hpp>
 #include <kicad_unstable_api/kua.hpp>
 #include <kicad_unstable_api/native_editor.hpp>
 #include <kicad_unstable_api/window_client.hpp>
@@ -35,11 +36,15 @@
 
 #include <algorithm>
 #include <atomic>
+#include <cmath>
+#include <cstdlib>
 #include <cstddef>
 #include <cstdint>
 #include <functional>
 #include <memory>
 #include <mutex>
+#include <optional>
+#include <limits>
 #include <stdexcept>
 #include <string>
 #include <thread>
@@ -49,7 +54,7 @@ namespace py = pybind11;
 using Send = std::function<void(const std::string&, const std::string&)>;
 using DiagnosticRows = std::vector<std::vector<std::string>>;
 using DiagnosticDetails = std::vector<std::string>;
-using DiagnosticNavigation = std::vector<std::vector<std::vector<std::string>>>;
+using DiagnosticMarks = std::vector<std::vector<std::string>>;
 
 namespace
 {
@@ -76,6 +81,378 @@ bool aui_contains_window(const kua::aui_client& docking, kua::aui_manager_handle
     return false;
 }
 
+class DiagnosticOverlayController final
+{
+    struct Hit
+    {
+        std::size_t diagnostic_index{};
+        double left{};
+        double top{};
+        double right{};
+        double bottom{};
+        double area{};
+        std::string severity;
+        std::string code;
+        std::string message;
+        std::string explanation;
+        std::string help;
+        bool excluded{};
+    };
+
+    const KUA_HostApi* host{};
+    kua::editor_frame_handle frame;
+    std::optional<kua::overlay_handle> markings_overlay;
+    std::optional<kua::overlay_handle> tooltip_overlay;
+    std::uint64_t input_subscription{};
+    std::shared_ptr<DiagnosticMarks> marks = std::make_shared<DiagnosticMarks>();
+    std::shared_ptr<std::vector<std::size_t>> visible_indices =
+        std::make_shared<std::vector<std::size_t>>();
+    std::string document_uuid;
+    std::string drawn_document_uuid;
+    std::string drawn_sheet_path;
+    std::vector<Hit> hits;
+    std::size_t hovered_hit{std::numeric_limits<std::size_t>::max()};
+    bool closed{};
+
+    static std::optional<double> number(const std::string& value)
+    {
+        if (value.empty())
+            return std::nullopt;
+        char* end = nullptr;
+        const double result = std::strtod(value.c_str(), &end);
+        if (!end || end != value.c_str() + value.size() || !std::isfinite(result))
+            return std::nullopt;
+        return result;
+    }
+
+    static std::string utf8_prefix(const std::string& value, std::size_t maximum)
+    {
+        wxString text = wxString::FromUTF8(value.c_str());
+        if (text.length() > maximum && maximum > 3)
+            text = text.Left(maximum - 3) + "...";
+        const wxScopedCharBuffer encoded = text.utf8_str();
+        return encoded.data() ? std::string(encoded.data()) : std::string{};
+    }
+
+    static bool visible(std::size_t diagnostic, const std::vector<std::size_t>& indices)
+    {
+        return std::find(indices.begin(), indices.end(), diagnostic) != indices.end();
+    }
+
+    void clear_tooltip()
+    {
+        if (!host || !tooltip_overlay)
+            return;
+        kua::graphics_client graphics(host);
+        (void)graphics.clear_overlay(*tooltip_overlay);
+        (void)graphics.refresh(frame);
+        hovered_hit = std::numeric_limits<std::size_t>::max();
+    }
+
+    void draw_tooltip(const Hit& hit, const KUA_UiCanvasInputEvent& event)
+    {
+        if (!host || !tooltip_overlay)
+            return;
+        kua::graphics_client graphics(host);
+        (void)graphics.clear_overlay(*tooltip_overlay);
+
+        const auto first = graphics.view_to_world(
+            frame, kua::screen_point{static_cast<double>(event.canvas_x + 16),
+                                     static_cast<double>(event.canvas_y + 18)});
+        const auto second = graphics.view_to_world(
+            frame, kua::screen_point{static_cast<double>(event.canvas_x + 456),
+                                     static_cast<double>(event.canvas_y + 142)});
+        if (!first || !second)
+            return;
+
+        const bool error = hit.severity == "ERROR";
+        const kua::rgba_color border = error ? kua::rgba_color{1.0, 0.36, 0.32, 1.0}
+                                             : kua::rgba_color{0.72, 0.82, 0.94, 1.0};
+        const kua::rgba_color background{0.035, 0.045, 0.065, 0.96};
+        (void)graphics.set_style(*tooltip_overlay, border, background, 42000.0, true, true);
+        (void)graphics.rectangle(*tooltip_overlay, *first, *second);
+
+        const kua::rgba_color text_color{0.96, 0.97, 1.0, 1.0};
+        const kua::rgba_color no_fill{0.0, 0.0, 0.0, 0.0};
+        (void)graphics.set_style(*tooltip_overlay, text_color, no_fill, 0.0, true, false);
+        const auto draw_line = [&](int offset_y, const std::string& content, std::size_t limit) {
+            if (content.empty())
+                return;
+            const auto origin = graphics.view_to_world(
+                frame, kua::screen_point{static_cast<double>(event.canvas_x + 28),
+                                         static_cast<double>(event.canvas_y + offset_y)});
+            if (!origin || origin->x < std::numeric_limits<std::int32_t>::min() ||
+                origin->x > std::numeric_limits<std::int32_t>::max() ||
+                origin->y < std::numeric_limits<std::int32_t>::min() ||
+                origin->y > std::numeric_limits<std::int32_t>::max())
+                return;
+            const std::string text = utf8_prefix(content, limit);
+            if (!text.empty())
+                (void)graphics.bitmap_text(*tooltip_overlay, text.c_str(),
+                                           static_cast<std::int32_t>(std::llround(origin->x)),
+                                           static_cast<std::int32_t>(std::llround(origin->y)),
+                                           0.0, 12, 18);
+        };
+
+        draw_line(42, hit.severity + "  " + hit.code + (hit.excluded ? "  [EXCLUDED]" : ""), 64);
+        draw_line(76, hit.message, 78);
+        draw_line(108, hit.help.empty() ? hit.explanation : hit.help, 78);
+        (void)graphics.refresh(frame);
+    }
+
+    void clear_markings()
+    {
+        if (host) {
+            kua::graphics_client graphics(host);
+            if (markings_overlay)
+                (void)graphics.clear_overlay(*markings_overlay);
+            if (tooltip_overlay)
+                (void)graphics.clear_overlay(*tooltip_overlay);
+            (void)graphics.refresh(frame);
+        }
+        hits.clear();
+        drawn_document_uuid.clear();
+        drawn_sheet_path.clear();
+        hovered_hit = std::numeric_limits<std::size_t>::max();
+    }
+
+    void rebuild()
+    {
+        if (closed || !host)
+            return;
+        kua::editor_client editor(host, frame);
+        const auto scope = editor.active_scope();
+        if (!scope || scope->document_uuid != document_uuid) {
+            clear_markings();
+            return;
+        }
+
+        kua::graphics_client graphics(host);
+        if (!markings_overlay)
+            markings_overlay = graphics.create_overlay(frame);
+        if (!tooltip_overlay)
+            tooltip_overlay = graphics.create_overlay(frame);
+        if (!markings_overlay || !tooltip_overlay) {
+            clear_markings();
+            return;
+        }
+
+        (void)graphics.clear_overlay(*markings_overlay);
+        (void)graphics.clear_overlay(*tooltip_overlay);
+        hits.clear();
+        hovered_hit = std::numeric_limits<std::size_t>::max();
+
+        constexpr double margin = 180000.0;
+        constexpr double marker_radius = 140000.0;
+        constexpr double marker_half_length = 220000.0;
+        constexpr double line_width = 62000.0;
+        constexpr double millimetres_to_iu = 1000000.0;
+
+        for (const auto& mark : *marks) {
+            if (mark.size() < 12)
+                continue;
+            const auto diagnostic_number = number(mark[0]);
+            if (!diagnostic_number || *diagnostic_number < 0.0 ||
+                *diagnostic_number > static_cast<double>(std::numeric_limits<std::size_t>::max()))
+                continue;
+            const std::size_t diagnostic_index = static_cast<std::size_t>(*diagnostic_number);
+            if (!visible(diagnostic_index, *visible_indices) || mark[6] != scope->sheet_path)
+                continue;
+
+            const std::string severity = mark[1];
+            const std::string& code = mark[2];
+            const std::string& message = mark[3];
+            const std::string& explanation = mark[4];
+            const std::string& help = mark[5];
+            const bool excluded = mark[7] == "1";
+            const std::string& uuid = mark[8];
+            const auto x_mm = number(mark[9]);
+            const auto y_mm = number(mark[10]);
+            const auto point = x_mm && y_mm
+                                   ? std::optional<kua::world_point>(
+                                         kua::world_point{*x_mm * millimetres_to_iu,
+                                                          *y_mm * millimetres_to_iu})
+                                   : std::nullopt;
+
+            const kua::rgba_color color =
+                excluded ? kua::rgba_color{0.62, 0.66, 0.72, 0.75}
+                : severity == "ERROR" ? kua::rgba_color{1.0, 0.18, 0.14, 1.0}
+                : severity == "WARNING" ? kua::rgba_color{1.0, 0.62, 0.06, 1.0}
+                                         : kua::rgba_color{0.12, 0.65, 1.0, 1.0};
+            const kua::rgba_color no_fill{0.0, 0.0, 0.0, 0.0};
+            (void)graphics.set_style(*markings_overlay, color, no_fill, line_width, true, false);
+
+            std::optional<kua::world_rect> rect;
+            if (!uuid.empty()) {
+                const kua::item_ref item{*scope, uuid};
+                const auto resolved = editor.bounds(item);
+                if (resolved && resolved->found && resolved->rect)
+                    rect = resolved->rect;
+            }
+
+            Hit hit{};
+            hit.diagnostic_index = diagnostic_index;
+            hit.severity = severity;
+            hit.code = code;
+            hit.message = message;
+            hit.explanation = explanation;
+            hit.help = help;
+            hit.excluded = excluded;
+
+            if (rect) {
+                const double left = std::min(rect->left, rect->right);
+                const double right = std::max(rect->left, rect->right);
+                const double top = std::min(rect->top, rect->bottom);
+                const double bottom = std::max(rect->top, rect->bottom);
+                if (!std::isfinite(left) || !std::isfinite(right) || !std::isfinite(top) ||
+                    !std::isfinite(bottom))
+                    continue;
+                (void)graphics.rectangle(*markings_overlay, kua::world_point{left, top},
+                                         kua::world_point{right, bottom});
+                hit.left = left - margin;
+                hit.top = top - margin;
+                hit.right = right + margin;
+                hit.bottom = bottom + margin;
+            } else if (point) {
+                if (!std::isfinite(point->x) || !std::isfinite(point->y))
+                    continue;
+                (void)graphics.circle(*markings_overlay, *point, marker_radius);
+                (void)graphics.line(*markings_overlay,
+                                    kua::world_point{point->x - marker_half_length, point->y},
+                                    kua::world_point{point->x + marker_half_length, point->y});
+                (void)graphics.line(*markings_overlay,
+                                    kua::world_point{point->x, point->y - marker_half_length},
+                                    kua::world_point{point->x, point->y + marker_half_length});
+                hit.left = point->x - marker_half_length;
+                hit.right = point->x + marker_half_length;
+                hit.top = point->y - marker_half_length;
+                hit.bottom = point->y + marker_half_length;
+            } else {
+                continue;
+            }
+
+            hit.area = std::max(1.0, (hit.right - hit.left) * (hit.bottom - hit.top));
+            hits.push_back(std::move(hit));
+        }
+
+        drawn_document_uuid = scope->document_uuid;
+        drawn_sheet_path = scope->sheet_path;
+        (void)graphics.refresh(frame);
+    }
+
+    void handle_event(const KUA_UiCanvasInputEvent& event)
+    {
+        if (closed)
+            return;
+        if (event.event_kind == KUA_UI_CANVAS_POINTER_LEAVE) {
+            clear_tooltip();
+            return;
+        }
+        if (event.event_kind != KUA_UI_CANVAS_POINTER_MOVE)
+            return;
+
+        kua::editor_client editor(host, frame);
+        const auto scope = editor.active_scope();
+        if (!scope || scope->document_uuid != document_uuid) {
+            clear_markings();
+            return;
+        }
+        if (drawn_document_uuid != scope->document_uuid || drawn_sheet_path != scope->sheet_path)
+            rebuild();
+
+        const double x = event.world_x;
+        const double y = event.world_y;
+        if (!std::isfinite(x) || !std::isfinite(y)) {
+            clear_tooltip();
+            return;
+        }
+
+        std::size_t best = std::numeric_limits<std::size_t>::max();
+        double best_area = std::numeric_limits<double>::infinity();
+        std::size_t best_diagnostic = std::numeric_limits<std::size_t>::max();
+        for (std::size_t index = 0; index < hits.size(); ++index) {
+            const auto& hit = hits[index];
+            if (x < hit.left || x > hit.right || y < hit.top || y > hit.bottom)
+                continue;
+            if (hit.area < best_area ||
+                (hit.area == best_area && hit.diagnostic_index < best_diagnostic)) {
+                best = index;
+                best_area = hit.area;
+                best_diagnostic = hit.diagnostic_index;
+            }
+        }
+
+        if (best == hovered_hit)
+            return;
+        if (best == std::numeric_limits<std::size_t>::max()) {
+            clear_tooltip();
+            return;
+        }
+        hovered_hit = best;
+        draw_tooltip(hits[best], event);
+    }
+
+    static std::int32_t canvas_input(std::uint64_t, const KUA_UiCanvasInputEvent* event, void* user_data)
+    {
+        if (!event || !user_data)
+            return 0;
+        auto* self = static_cast<DiagnosticOverlayController*>(user_data);
+        self->handle_event(*event);
+        // Never consume native canvas input; KiCad keeps its normal hover/tool/selection behavior.
+        return 0;
+    }
+
+  public:
+    void initialize(const KUA_HostApi* api, kua::editor_frame_handle editor_frame)
+    {
+        host = api;
+        frame = editor_frame;
+        kua::graphics_client graphics(host);
+        markings_overlay = graphics.create_overlay(frame);
+        tooltip_overlay = graphics.create_overlay(frame);
+        if (host && host->graphics && host->graphics->ui_canvas_input_subscribe) {
+            input_subscription = host->graphics->ui_canvas_input_subscribe(
+                frame.value(), &DiagnosticOverlayController::canvas_input, this);
+        }
+    }
+
+    void set_report(const std::string& root_uuid, const std::shared_ptr<DiagnosticMarks>& report_marks,
+                    const std::shared_ptr<std::vector<std::size_t>>& visible)
+    {
+        document_uuid = root_uuid;
+        marks = report_marks;
+        visible_indices = visible;
+        rebuild();
+    }
+
+    void refresh()
+    {
+        rebuild();
+    }
+
+    void close()
+    {
+        if (closed)
+            return;
+        closed = true;
+        if (host && input_subscription && host->graphics && host->graphics->ui_canvas_input_unsubscribe)
+            (void)host->graphics->ui_canvas_input_unsubscribe(input_subscription);
+        input_subscription = 0;
+        if (host) {
+            kua::graphics_client graphics(host);
+            if (tooltip_overlay)
+                (void)graphics.destroy_overlay(*tooltip_overlay);
+            if (markings_overlay)
+                (void)graphics.destroy_overlay(*markings_overlay);
+        }
+        tooltip_overlay.reset();
+        markings_overlay.reset();
+        hits.clear();
+        marks->clear();
+        visible_indices->clear();
+    }
+};
+
 class Editor final : public wxEvtHandler
 {
     wxTimer timer{this};
@@ -89,8 +466,6 @@ class Editor final : public wxEvtHandler
     wxWeakRef<wxChoice> report_severity;
     wxWeakRef<wxStaticText> report_filter_status;
     wxWeakRef<wxGauge> report_progress;
-    wxWeakRef<wxChoice> report_related_choice;
-    wxWeakRef<wxButton> report_focus_related;
     Send send;
     const KUA_HostApi* host{};
     kua::editor_frame_handle editor_frame;
@@ -100,8 +475,10 @@ class Editor final : public wxEvtHandler
     std::shared_ptr<DiagnosticDetails> report_details = std::make_shared<DiagnosticDetails>();
     std::shared_ptr<std::vector<std::size_t>> report_visible_indices =
         std::make_shared<std::vector<std::size_t>>();
-    std::shared_ptr<DiagnosticNavigation> report_navigation = std::make_shared<DiagnosticNavigation>();
+    std::shared_ptr<DiagnosticMarks> report_marks = std::make_shared<DiagnosticMarks>();
     std::shared_ptr<std::string> report_document_uuid = std::make_shared<std::string>();
+    std::shared_ptr<DiagnosticOverlayController> overlay_state =
+        std::make_shared<DiagnosticOverlayController>();
     std::shared_ptr<RustLintJob> lint_job;
     std::function<void()> apply_report_filter;
     bool worker_busy{};
@@ -180,17 +557,6 @@ class Editor final : public wxEvtHandler
         detail->SetMargins(panel->FromDIP(8), panel->FromDIP(6));
         layout->Add(detail, 0, wxEXPAND | wxLEFT | wxRIGHT | wxBOTTOM, gap);
 
-        auto* navigation_layout = new wxBoxSizer(wxHORIZONTAL);
-        auto* related_choice = new wxChoice(panel, wxID_ANY);
-        related_choice->SetName("kicad.clippy.diagnostics.related-item");
-        related_choice->SetToolTip("Related items on the diagnostic's exact sheet instance.");
-        navigation_layout->Add(related_choice, 1, wxEXPAND | wxRIGHT, gap);
-        auto* focus_related = new wxButton(panel, wxID_ANY, "Focus related item");
-        focus_related->SetName("kicad.clippy.diagnostics.focus-related");
-        focus_related->SetToolTip("Select and zoom to a related item on the currently active sheet.");
-        focus_related->Disable();
-        navigation_layout->Add(focus_related, 0, wxALIGN_CENTER_VERTICAL);
-        layout->Add(navigation_layout, 0, wxEXPAND | wxLEFT | wxRIGHT | wxBOTTOM, gap);
         panel->SetSizer(layout);
         panel->SetMinSize(panel->FromDIP(wxSize(560, 260)));
 
@@ -202,20 +568,13 @@ class Editor final : public wxEvtHandler
         const wxWeakRef<wxSearchCtrl> search_weak(search);
         const wxWeakRef<wxChoice> severity_weak(severity);
         const wxWeakRef<wxStaticText> filter_status_weak(filter_status);
-        const wxWeakRef<wxChoice> related_choice_weak(related_choice);
-        const wxWeakRef<wxButton> focus_related_weak(focus_related);
-        const wxWeakRef<wxFrame> frame_weak(owner);
+        const auto overlay_snapshot = overlay_state;
         const auto rows_snapshot = report_diagnostic_rows;
         const auto details_snapshot = report_details;
         const auto visible_snapshot = report_visible_indices;
-        const auto navigation_snapshot = report_navigation;
-        const auto document_uuid_snapshot = report_document_uuid;
-        const auto host_snapshot = host;
-        const auto editor_frame_snapshot = editor_frame;
-
         apply_report_filter = [rows_weak, detail_weak, search_weak, severity_weak,
                                filter_status_weak, rows_snapshot, details_snapshot,
-                               visible_snapshot]() {
+                               visible_snapshot, overlay_snapshot]() {
             auto* list_control = rows_weak.get();
             auto* search_control = search_weak.get();
             auto* severity_control = severity_weak.get();
@@ -281,113 +640,22 @@ class Editor final : public wxEvtHandler
                 else
                     control->ChangeValue("Select a diagnostic row to see its explanation, suggested help, source span and related items.");
             }
-            if (auto* choice = related_choice_weak.get()) {
-                choice->Clear();
-                choice->Disable();
-            }
-            if (auto* button = focus_related_weak.get())
-                button->Disable();
+            overlay_snapshot->refresh();
         };
 
         list->Bind(wxEVT_LIST_ITEM_SELECTED,
-                   [detail_weak, details_snapshot, visible_snapshot, navigation_snapshot,
-                    related_choice_weak, focus_related_weak](wxListEvent& event) {
+                   [detail_weak, details_snapshot, visible_snapshot](wxListEvent& event) {
             auto* control = detail_weak.get();
-            auto* choice = related_choice_weak.get();
-            auto* button = focus_related_weak.get();
-            if (!control || !choice || !button)
+            if (!control)
                 return;
-            choice->Clear();
-            button->Disable();
-
             const long index = event.GetIndex();
             const auto& visible = *visible_snapshot;
             const auto& details = *details_snapshot;
-            if (index < 0 || static_cast<std::size_t>(index) >= visible.size())
-                return;
-            const std::size_t source_index = visible[static_cast<std::size_t>(index)];
-            if (source_index < details.size())
-                control->ChangeValue(wxString::FromUTF8(details[source_index].c_str()));
-            if (source_index >= navigation_snapshot->size())
-                return;
-
-            for (const auto& target : (*navigation_snapshot)[source_index]) {
-                if (target.size() < 3)
-                    continue;
-                const std::string label = target[0] + " (" + target[1] + ")";
-                choice->Append(wxString::FromUTF8(label.c_str()));
+            if (index >= 0 && static_cast<std::size_t>(index) < visible.size()) {
+                const std::size_t source_index = visible[static_cast<std::size_t>(index)];
+                if (source_index < details.size())
+                    control->ChangeValue(wxString::FromUTF8(details[source_index].c_str()));
             }
-            if (choice->GetCount() > 0) {
-                choice->SetSelection(0);
-                choice->Enable();
-                button->Enable();
-            }
-        });
-
-        focus_related->Bind(wxEVT_BUTTON,
-                            [choice_weak = wxWeakRef<wxChoice>(related_choice),
-                             rows_weak, visible_snapshot, navigation_snapshot,
-                             document_uuid_snapshot, frame_weak, host_snapshot,
-                             editor_frame_snapshot](wxCommandEvent&) {
-            auto* choice = choice_weak.get();
-            auto* owner_frame = frame_weak.get();
-            auto* list_control = rows_weak.get();
-            if (!choice || !owner_frame || !list_control)
-                return;
-            auto show_status = [owner_frame](const char* message) {
-                if (auto* bar = owner_frame->GetStatusBar())
-                    bar->SetStatusText(wxString::FromUTF8(message));
-            };
-
-            const long visible_row =
-                list_control->GetNextItem(-1, wxLIST_NEXT_ALL, wxLIST_STATE_SELECTED);
-            if (visible_row < 0 || static_cast<std::size_t>(visible_row) >= visible_snapshot->size()) {
-                show_status("Select a diagnostic row before focusing a related item.");
-                return;
-            }
-            const std::size_t source_index = (*visible_snapshot)[static_cast<std::size_t>(visible_row)];
-            if (source_index >= navigation_snapshot->size()) {
-                show_status("No navigable related item is available for this diagnostic.");
-                return;
-            }
-            const int candidate_index = choice->GetSelection();
-            const auto& candidates = (*navigation_snapshot)[source_index];
-            if (candidate_index < 0 || static_cast<std::size_t>(candidate_index) >= candidates.size()) {
-                show_status("Choose a related item to focus.");
-                return;
-            }
-            const auto& target = candidates[static_cast<std::size_t>(candidate_index)];
-            if (target.size() < 3 || target[1].empty() || target[2].empty() ||
-                document_uuid_snapshot->empty()) {
-                show_status("This diagnostic does not contain a complete document, sheet and item identity.");
-                return;
-            }
-
-            // KUA addresses items by root document + full sheet-instance path + item UUID.
-            // Revalidate the exact active scope at click time; never navigate across sheets.
-            kua::editor_client editor(host_snapshot, editor_frame_snapshot);
-            const auto active_scope = editor.active_scope();
-            if (!active_scope || active_scope->document_uuid != *document_uuid_snapshot ||
-                active_scope->sheet_path != target[2]) {
-                show_status("Open the diagnostic's exact sheet in the originating schematic before focusing this item.");
-                return;
-            }
-
-            const kua::item_ref item{*active_scope, target[1]};
-            const auto selected = editor.set_selected(item, true);
-            if (selected != kua::editor_result::applied) {
-                show_status(selected == kua::editor_result::not_applied
-                                ? "KiCad could not resolve the related item on this sheet."
-                                : "KiCad rejected the related-item selection request.");
-                return;
-            }
-            const auto focused = editor.focus(item, 0.2);
-            if (focused == kua::editor_result::applied)
-                show_status("Focused the related item.");
-            else
-                show_status(focused == kua::editor_result::not_applied
-                                ? "The related item has no focusable geometry."
-                                : "KiCad rejected the related-item focus request.");
         });
 
         search->Bind(wxEVT_TEXT, [filter = apply_report_filter](wxCommandEvent&) { filter(); });
@@ -431,8 +699,6 @@ class Editor final : public wxEvtHandler
         report_severity = severity;
         report_filter_status = filter_status;
         report_progress = progress;
-        report_related_choice = related_choice;
-        report_focus_related = focus_related;
     }
 
     void show_report_pane()
@@ -529,6 +795,8 @@ class Editor final : public wxEvtHandler
             throw std::runtime_error("KiCad Clippy requires an Eeschema editor menu bar.");
         if (!ensure_menu())
             throw std::runtime_error("KiCad Clippy could not attach its native menu.");
+
+        overlay_state->initialize(host, editor_frame);
 
         Bind(wxEVT_TIMER, [this](wxTimerEvent&) {
             if (auto* progress = report_progress.get(); progress && progress->IsShown())
@@ -667,7 +935,7 @@ class Editor final : public wxEvtHandler
     }
 
     void render_report(const std::string& summary, const DiagnosticRows& rows, const DiagnosticDetails& details,
-                       const std::string& document_uuid, const DiagnosticNavigation& navigation)
+                       const std::string& document_uuid, const DiagnosticMarks& marks)
     {
         if (closed)
             return;
@@ -676,15 +944,9 @@ class Editor final : public wxEvtHandler
 
         *report_diagnostic_rows = rows;
         *report_details = details;
-        *report_navigation = navigation;
+        *report_marks = marks;
         *report_document_uuid = document_uuid;
         report_visible_indices->clear();
-        if (auto* choice = report_related_choice.get()) {
-            choice->Clear();
-            choice->Disable();
-        }
-        if (auto* button = report_focus_related.get())
-            button->Disable();
         if (auto* control = report_summary.get())
             control->SetLabel(wxString::FromUTF8(summary.c_str()));
 
@@ -711,6 +973,7 @@ class Editor final : public wxEvtHandler
 
         if (apply_report_filter)
             apply_report_filter();
+        overlay_state->set_report(document_uuid, report_marks, report_visible_indices);
         show_report_pane();
     }
 
@@ -734,9 +997,12 @@ class Editor final : public wxEvtHandler
                 }
             }
         }
+        if (overlay_state)
+            overlay_state->close();
         destroy_report_pane();
         apply_report_filter = {};
         report_diagnostic_rows->clear();
+        report_marks->clear();
         report_details->clear();
         report_visible_indices->clear();
         menu = nullptr;
@@ -748,9 +1014,6 @@ class Editor final : public wxEvtHandler
         report_severity = nullptr;
         report_filter_status = nullptr;
         report_progress = nullptr;
-        report_related_choice = nullptr;
-        report_focus_related = nullptr;
-        report_navigation->clear();
         report_document_uuid->clear();
         frame = nullptr;
         send = {};
@@ -769,6 +1032,6 @@ void kua_bind_plugin(py::module_& module)
         .def("set_busy", &Editor::set_busy, py::arg("busy"))
         .def("notify", &Editor::notify, py::arg("message"), py::arg("error") = false)
         .def("render_report", &Editor::render_report, py::arg("summary"), py::arg("rows"), py::arg("details"),
-             py::arg("document_uuid"), py::arg("navigation"))
+             py::arg("document_uuid"), py::arg("marks"))
         .def("close", &Editor::close);
 }
