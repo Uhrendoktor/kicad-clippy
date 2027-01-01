@@ -80,21 +80,24 @@ def inspect_repo(name, now, dry_run):
         f"repos/{repo}/actions/runs", "workflow_runs", max_pages=10
     )
 
-    open_heads, open_bases, open_shas = set(), set(), set()
+    open_pr_heads, open_bases, open_pr_shas = set(), set(), set()
     for pr in prs:
         h, b = pr.get("head") or {}, pr.get("base") or {}
         if isinstance(h.get("ref"), str):
-            open_heads.add(h["ref"])
+            open_pr_heads.add(h["ref"])
         if isinstance(b.get("ref"), str):
             open_bases.add(b["ref"])
         if isinstance(h.get("sha"), str):
-            open_shas.add(h["sha"])
+            open_pr_shas.add(h["sha"])
+    # Active workflow runs are already protected by status; retain their SHAs but
+    # do not treat their branch names as open PR branches when pruning old runs.
+    active_heads, active_shas = set(), set()
     for run in runs:
         if run.get("status") != "completed":
             if isinstance(run.get("head_branch"), str):
-                open_heads.add(run["head_branch"])
+                active_heads.add(run["head_branch"])
             if isinstance(run.get("head_sha"), str):
-                open_shas.add(run["head_sha"])
+                active_shas.add(run["head_sha"])
 
     # Keep the latest run per workflow and every run tied to an open PR.
     run_candidates = []
@@ -114,7 +117,7 @@ def inspect_repo(name, now, dry_run):
                 continue
             if dt(created) >= cutoff or latest.get(wid, (None, None))[1] == rid:
                 continue
-            if run.get("head_branch") in open_heads or run.get("head_sha") in open_shas:
+            if run.get("head_branch") in open_pr_heads or run.get("head_sha") in (open_pr_shas | active_shas):
                 continue
             run_candidates.append({"id": rid, "workflow_id": wid, "created_at": created})
     else:
@@ -138,7 +141,7 @@ def inspect_repo(name, now, dry_run):
 
     branch_candidates = []
     cutoff = now - timedelta(days=BRANCH_DAYS)
-    protected = open_heads | open_bases
+    protected = open_pr_heads | open_bases | active_heads
     # Do not prune refs if the Actions inventory is incomplete; active run refs may be missing.
     for branch in (branches if runs_complete else []):
         name = branch.get("name")
