@@ -150,6 +150,19 @@ class NativeManifestTests(unittest.TestCase):
         self.assertIn('diagnostic_marks.append', extension)
         self.assertNotIn("ui_canvas_query_unique_item_candidate", cpp)
 
+    def test_native_overlay_uses_eeschema_world_units_for_points_and_dimensions(self):
+        cpp = (NATIVE / "clippy_ui.cpp").read_text(encoding="utf-8")
+
+        # KUA exposes the active editor's native world IU. The schematic scale
+        # is 10,000 IU/mm, whereas PCBNew uses 1,000,000 IU/mm.
+        self.assertIn("constexpr double millimetres_to_iu = 10000.0;", cpp)
+        self.assertIn("constexpr double margin = 0.18 * millimetres_to_iu;", cpp)
+        self.assertIn("constexpr double marker_radius = 0.14 * millimetres_to_iu;", cpp)
+        self.assertIn("constexpr double marker_half_length = 0.22 * millimetres_to_iu;", cpp)
+        self.assertIn("constexpr double line_width = 0.062 * millimetres_to_iu;", cpp)
+        self.assertIn("*x_mm * millimetres_to_iu", cpp)
+        self.assertIn("*y_mm * millimetres_to_iu", cpp)
+
     def test_kua_root_schematic_path_is_used_for_lint_requests(self):
         cpp = (NATIVE / "clippy_ui.cpp").read_text(encoding="utf-8")
         extension = (NATIVE / "extension.py").read_text(encoding="utf-8")

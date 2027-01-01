@@ -302,11 +302,15 @@ class DiagnosticOverlayController final
         hits.clear();
         hovered_hit = std::numeric_limits<std::size_t>::max();
 
-        constexpr double margin = 180000.0;
-        constexpr double marker_radius = 140000.0;
-        constexpr double marker_half_length = 220000.0;
-        constexpr double line_width = 62000.0;
-        constexpr double millimetres_to_iu = 1000000.0;
+        // KUA's GAL coordinates and bounds are native editor IU. This controller
+        // runs only in Eeschema, whose scale is 10,000 IU/mm (100 nm per IU),
+        // not PCBNew's 1,000,000 IU/mm. Keep both report points and overlay
+        // dimensions on the same schematic scale.
+        constexpr double millimetres_to_iu = 10000.0;
+        constexpr double margin = 0.18 * millimetres_to_iu;
+        constexpr double marker_radius = 0.14 * millimetres_to_iu;
+        constexpr double marker_half_length = 0.22 * millimetres_to_iu;
+        constexpr double line_width = 0.062 * millimetres_to_iu;
 
         for (const auto& mark : *marks) {
             if (mark.size() < 12)
