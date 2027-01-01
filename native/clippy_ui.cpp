@@ -26,7 +26,7 @@
 #include <wx/panel.h>
 #include <wx/sizer.h>
 #include <wx/stattext.h>
-#include <wx/searchctrl.h>
+#include <wx/srchctrl.h>
 #include <wx/statusbr.h>
 #include <wx/string.h>
 #include <wx/textctrl.h>
@@ -181,13 +181,45 @@ class DiagnosticOverlayController final
         kua::graphics_client graphics(host);
         (void)graphics.clear_overlay(*tooltip_overlay);
 
-        const auto first = graphics.view_to_world(
-            frame, kua::screen_point{static_cast<double>(event.canvas_x + 16),
-                                     static_cast<double>(event.canvas_y + 18)});
-        const auto second = graphics.view_to_world(
-            frame, kua::screen_point{static_cast<double>(event.canvas_x + 456),
-                                     static_cast<double>(event.canvas_y + 142)});
-        if (!first || !second)
+        const auto screen = graphics.screen_size(frame);
+        if (!screen || screen->width <= 0 || screen->height <= 0)
+            return;
+
+        constexpr std::int32_t tooltip_width = 444;
+        constexpr std::int32_t tooltip_height = 128;
+        const std::int32_t left =
+            std::clamp(event.canvas_x + 16, 0, std::max(0, screen->width - tooltip_width - 4));
+        const std::int32_t top =
+            std::clamp(event.canvas_y + 18, 0, std::max(0, screen->height - tooltip_height - 4));
+        const auto screen_to_world = [&](std::int32_t x, std::int32_t y) {
+            return graphics.view_to_world(
+                frame, kua::screen_point{static_cast<double>(x), static_cast<double>(y)});
+        };
+
+        const auto first = screen_to_world(left, top);
+        const auto second = screen_to_world(left + tooltip_width, top + tooltip_height);
+        const auto pixel_right = screen_to_world(left + 1, top);
+        const auto pixel_down = screen_to_world(left, top + 1);
+        if (!first || !second || !pixel_right || !pixel_down)
+            return;
+
+        // KUA's bitmap_text glyph dimensions are world-space IU, not pixels.
+        // Derive them from one screen pixel at the current GAL zoom to keep
+        // the text legible at both close-up and full-sheet scales.
+        const double world_units_per_pixel_x =
+            std::hypot(pixel_right->x - first->x, pixel_right->y - first->y);
+        const double world_units_per_pixel_y =
+            std::hypot(pixel_down->x - first->x, pixel_down->y - first->y);
+        const double glyph_width_world = world_units_per_pixel_x * 8.0;
+        const double glyph_height_world = world_units_per_pixel_y * 14.0;
+        if (!std::isfinite(glyph_width_world) || !std::isfinite(glyph_height_world) ||
+            glyph_width_world < 1.0 || glyph_height_world < 1.0 ||
+            glyph_width_world > static_cast<double>(std::numeric_limits<std::int32_t>::max()) ||
+            glyph_height_world > static_cast<double>(std::numeric_limits<std::int32_t>::max()))
+            return;
+        const auto glyph_width = static_cast<std::int32_t>(std::llround(glyph_width_world));
+        const auto glyph_height = static_cast<std::int32_t>(std::llround(glyph_height_world));
+        if (glyph_width <= 0 || glyph_height <= 0)
             return;
 
         const bool error = hit.severity == "ERROR";
@@ -200,12 +232,10 @@ class DiagnosticOverlayController final
         const kua::rgba_color text_color{0.96, 0.97, 1.0, 1.0};
         const kua::rgba_color no_fill{0.0, 0.0, 0.0, 0.0};
         (void)graphics.set_style(*tooltip_overlay, text_color, no_fill, 0.0, true, false);
-        const auto draw_line = [&](int offset_y, const std::string& content, std::size_t limit) {
+        const auto draw_line = [&](std::int32_t offset_y, const std::string& content, std::size_t limit) {
             if (content.empty())
                 return;
-            const auto origin = graphics.view_to_world(
-                frame, kua::screen_point{static_cast<double>(event.canvas_x + 28),
-                                         static_cast<double>(event.canvas_y + offset_y)});
+            const auto origin = screen_to_world(left + 12, top + offset_y);
             if (!origin || origin->x < std::numeric_limits<std::int32_t>::min() ||
                 origin->x > std::numeric_limits<std::int32_t>::max() ||
                 origin->y < std::numeric_limits<std::int32_t>::min() ||
@@ -216,12 +246,12 @@ class DiagnosticOverlayController final
                 (void)graphics.bitmap_text(*tooltip_overlay, text.c_str(),
                                            static_cast<std::int32_t>(std::llround(origin->x)),
                                            static_cast<std::int32_t>(std::llround(origin->y)),
-                                           0.0, 12, 18);
+                                           0.0, glyph_width, glyph_height);
         };
 
-        draw_line(42, hit.severity + "  " + hit.code + (hit.excluded ? "  [EXCLUDED]" : ""), 64);
-        draw_line(76, hit.message, 78);
-        draw_line(108, hit.help.empty() ? hit.explanation : hit.help, 78);
+        draw_line(30, hit.severity + "  " + hit.code + (hit.excluded ? "  [EXCLUDED]" : ""), 64);
+        draw_line(66, hit.message, 78);
+        draw_line(102, hit.help.empty() ? hit.explanation : hit.help, 78);
         (void)graphics.refresh(frame);
     }
 
@@ -868,8 +898,8 @@ class Editor final : public wxEvtHandler
                 progress->Pulse();
 
             const auto job = lint_job;
+            overlay_state->check_scope();
             if (!job) {
-                overlay_state->check_scope();
                 if (overlay_state->needs_scope_poll())
                     timer.StartOnce(250);
                 return;
