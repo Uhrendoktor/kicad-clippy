@@ -321,7 +321,7 @@ jobs:
           package_name="$(dpkg-deb --field "/tmp/$package" Package)"
           package_arch="$(dpkg-deb --field "/tmp/$package" Architecture)"
           package_version="$(dpkg-deb --field "/tmp/$package" Version)"
-          printf 'Downloaded KiCad package: name=<%s> arch=<%s> version=<%s> expected=<%s>\\n' \
+          printf 'Downloaded KiCad package: name=<%s> arch=<%s> version=<%s> expected=<%s>\n' \
             "$package_name" "$package_arch" "$package_version" "$KICAD_NIGHTLY_PACKAGE_VERSION"
           test "$package_name" = "kicad-nightly"
           test "$package_arch" = "amd64"
@@ -336,14 +336,14 @@ jobs:
             install_status=$?
             echo "::error::Apt failed while configuring the pinned KiCad runtime (status $install_status)."
             dpkg --audit || true
-            dpkg-query -W -f='${binary:Package} ${db:Status-Abbrev} ${Version}\\n' kicad-nightly || true
+            dpkg-query -W -f='${binary:Package} ${db:Status-Abbrev} ${Version}\n' kicad-nightly || true
             exit "$install_status"
           fi
           installed_version="$(dpkg-query -W -f='${Version}' kicad-nightly)"
-          printf 'Installed KiCad version: <%s>; expected: <%s>\\n' \
+          printf 'Installed KiCad version: <%s>; expected: <%s>\n' \
             "$installed_version" "$package_version"
           if [ "$installed_version" != "$package_version" ]; then
-            dpkg-query -W -f='${binary:Package} ${db:Status-Abbrev} ${Version}\\n' kicad-nightly || true
+            dpkg-query -W -f='${binary:Package} ${db:Status-Abbrev} ${Version}\n' kicad-nightly || true
             dpkg --audit || true
             echo "::error::Installed KiCad package version differs from the verified .deb."
             exit 1
@@ -362,7 +362,13 @@ jobs:
         run: |
           set -eu
           wx_source_version="$KUA_WX_SOURCE_VERSION"
-          test "$(dpkg-query -W -f='%v' libwxgtk3.4-0)" = "$wx_source_version"
+          installed_wx_version="$(dpkg-query -W -f='${Version}' libwxgtk3.4-0)"
+          printf 'Installed wxWidgets runtime version: <%s>; expected: <%s>\n' \
+            "$installed_wx_version" "$wx_source_version"
+          if [ "$installed_wx_version" != "$wx_source_version" ]; then
+            echo "::error::Installed wxWidgets runtime version differs from the pinned KiCad build version."
+            exit 1
+          fi
           export DEB_BUILD_OPTIONS=nocheck
           apt-get build-dep -y "wxwidgets3.4=$wx_source_version"
           work_dir="$GITHUB_WORKSPACE/.cache/wxwidgets3.4"
@@ -383,7 +389,13 @@ jobs:
         run: |
           set -eu
           wx_source_version="$KUA_WX_SOURCE_VERSION"
-          test "$(dpkg-query -W -f='%v' libwxgtk3.4-0)" = "$wx_source_version"
+          installed_wx_version="$(dpkg-query -W -f='${Version}' libwxgtk3.4-0)"
+          printf 'Installed wxWidgets runtime version: <%s>; expected: <%s>\n' \
+            "$installed_wx_version" "$wx_source_version"
+          if [ "$installed_wx_version" != "$wx_source_version" ]; then
+            echo "::error::Installed wxWidgets runtime version differs from the pinned KiCad build version."
+            exit 1
+          fi
           headers_deb="$(find .cache/wx-dev -maxdepth 1 -name 'wx3.4-headers_*_all.deb' -print -quit)"
           gtk_deb="$(find .cache/wx-dev -maxdepth 1 -name 'libwxgtk3.4-dev_*_amd64.deb' -print -quit)"
           webview_deb="$(find .cache/wx-dev -maxdepth 1 -name 'libwxgtk-webview3.4-dev_*_amd64.deb' -print -quit)"
