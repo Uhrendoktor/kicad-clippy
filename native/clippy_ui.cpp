@@ -11,6 +11,7 @@
 #include <kicad_unstable_api/kua.hpp>
 #include <kicad_unstable_api/native_editor.hpp>
 #include <kicad_unstable_api/window_client.hpp>
+#include "rust_ffi.h"
 #include <pybind11/pybind11.h>
 #include <pybind11/stl.h>
 
@@ -33,12 +34,15 @@
 #include <wx/weakref.h>
 
 #include <algorithm>
+#include <atomic>
 #include <cstddef>
 #include <cstdint>
 #include <functional>
 #include <memory>
+#include <mutex>
 #include <stdexcept>
 #include <string>
+#include <thread>
 #include <vector>
 
 namespace py = pybind11;
@@ -48,6 +52,15 @@ using DiagnosticDetails = std::vector<std::string>;
 using DiagnosticNavigation = std::vector<std::vector<std::vector<std::string>>>;
 
 namespace
+{
+struct RustLintJob
+{
+    std::atomic<bool> complete{false};
+    std::mutex mutex;
+    std::string response;
+};
+
+
 {
 bool aui_contains_window(const kua::aui_client& docking, kua::aui_manager_handle manager,
                          kua::window_handle window)
@@ -89,6 +102,7 @@ class Editor final : public wxEvtHandler
         std::make_shared<std::vector<std::size_t>>();
     std::shared_ptr<DiagnosticNavigation> report_navigation = std::make_shared<DiagnosticNavigation>();
     std::shared_ptr<std::string> report_document_uuid = std::make_shared<std::string>();
+    std::shared_ptr<RustLintJob> lint_job;
     std::function<void()> apply_report_filter;
     bool worker_busy{};
     bool closed{};
@@ -519,8 +533,25 @@ class Editor final : public wxEvtHandler
         Bind(wxEVT_TIMER, [this](wxTimerEvent&) {
             if (auto* progress = report_progress.get(); progress && progress->IsShown())
                 progress->Pulse();
+
+            const auto job = lint_job;
+            if (!job)
+                return;
+            if (!job->complete.load(std::memory_order_acquire)) {
+                timer.StartOnce(100);
+                return;
+            }
+
+            std::string response;
+            {
+                std::lock_guard<std::mutex> lock(job->mutex);
+                response = job->response;
+            }
+            if (lint_job == job)
+                lint_job.reset();
+            set_busy(false);
             if (send)
-                send("tick", "");
+                send("lint_complete", response);
         });
         frame->Bind(wxEVT_IDLE, &Editor::on_idle, this);
     }
@@ -532,6 +563,60 @@ class Editor final : public wxEvtHandler
         if (closed)
             return;
         timer.StartOnce(std::max(1, milliseconds));
+    }
+
+    std::string root_schematic_path() const
+    {
+        if (closed || !host || !editor_frame)
+            return {};
+        kua::editor_client editor(host, editor_frame);
+        const auto path = editor.root_schematic_path();
+        return path.value_or(std::string{});
+    }
+
+    void start_lint(const std::string& request_json)
+    {
+        if (closed)
+            throw std::runtime_error("The Eeschema editor has closed.");
+        if (lint_job)
+            throw std::runtime_error("KiCad Clippy is already linting this schematic.");
+        if (request_json.empty() || request_json.size() > 1024 * 1024)
+            throw std::runtime_error("The Rust lint request must contain between 1 byte and 1 MiB of JSON.");
+
+        auto job = std::make_shared<RustLintJob>();
+        lint_job = job;
+        set_busy(true);
+        timer.StartOnce(100);
+
+        try {
+            std::thread([job, request = request_json]() {
+                std::string response;
+                try {
+                    const auto* bytes = reinterpret_cast<const std::uint8_t*>(request.data());
+                    char* raw = kicad_clippy_lint_json(bytes, request.size());
+                    if (raw) {
+                        response.assign(raw);
+                        kicad_clippy_free_string(raw);
+                    } else {
+                        response = R"({"ok":false,"error":"Rust FFI response allocation failed"})";
+                    }
+                } catch (...) {
+                    response = R"({"ok":false,"error":"Native worker failed while calling the Rust lint library"})";
+                }
+
+                {
+                    std::lock_guard<std::mutex> lock(job->mutex);
+                    job->response = std::move(response);
+                }
+                job->complete.store(true, std::memory_order_release);
+            }).detach();
+        } catch (...) {
+            timer.Stop();
+            if (lint_job == job)
+                lint_job.reset();
+            set_busy(false);
+            throw;
+        }
     }
 
     void status(const std::string& message)
@@ -636,6 +721,7 @@ class Editor final : public wxEvtHandler
         closed = true;
         worker_busy = false;
         timer.Stop();
+        lint_job.reset();
         if (frame) {
             frame->Unbind(wxEVT_IDLE, &Editor::on_idle, this);
             auto* bar = frame->GetMenuBar();
@@ -678,6 +764,8 @@ void kua_bind_plugin(py::module_& module)
         .def(py::init<const py::function&>())
         .def("schedule", &Editor::schedule, py::arg("milliseconds"))
         .def("status", &Editor::status, py::arg("message"))
+        .def("root_schematic_path", &Editor::root_schematic_path)
+        .def("start_lint", &Editor::start_lint, py::arg("request_json"))
         .def("set_busy", &Editor::set_busy, py::arg("busy"))
         .def("notify", &Editor::notify, py::arg("message"), py::arg("error") = false)
         .def("render_report", &Editor::render_report, py::arg("summary"), py::arg("rows"), py::arg("details"),
