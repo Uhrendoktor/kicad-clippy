@@ -150,6 +150,15 @@ jobs:
           git -C "$RUNNER_TEMP/kua" checkout --detach FETCH_HEAD
           test "$(git -C "$RUNNER_TEMP/kua" rev-parse HEAD)" = "$KUA_COMMIT"
 
+      - name: Test native worker reaper lifecycle
+        shell: bash
+        run: |
+          set -euo pipefail
+          c++ -std=c++17 -Wall -Wextra -Werror -pthread -I native \
+            native/tests/worker_reaper_test.cpp \
+            -o "$RUNNER_TEMP/worker_reaper_test"
+          "$RUNNER_TEMP/worker_reaper_test"
+
       - name: Compile the native extension against pinned KUA, wxWidgets and pybind11 headers
         shell: bash
         run: |

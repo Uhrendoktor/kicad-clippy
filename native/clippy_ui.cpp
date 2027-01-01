@@ -13,6 +13,7 @@
 #include <kicad_unstable_api/native_editor.hpp>
 #include <kicad_unstable_api/window_client.hpp>
 #include "rust_ffi.h"
+#include "worker_reaper.hpp"
 #include <pybind11/pybind11.h>
 #include <pybind11/stl.h>
 
@@ -61,39 +62,8 @@ using DiagnosticMarks = std::vector<std::vector<std::string>>;
 
 namespace
 {
-struct RustLintJob
-{
-    std::atomic<bool> complete{false};
-    std::mutex mutex;
-    std::string response;
-};
-
-class RetiredWorkerThreads final
-{
-    std::mutex mutex;
-    std::vector<std::thread> workers;
-
-  public:
-    void retain(std::thread&& worker)
-    {
-        std::lock_guard<std::mutex> lock(mutex);
-        workers.push_back(std::move(worker));
-    }
-
-    ~RetiredWorkerThreads()
-    {
-        for (auto& worker : workers) {
-            if (worker.joinable())
-                worker.join();
-        }
-    }
-};
-
-RetiredWorkerThreads& retired_worker_threads()
-{
-    static RetiredWorkerThreads registry;
-    return registry;
-}
+using kicad_clippy::native_detail::RustLintJob;
+using kicad_clippy::native_detail::retired_worker_threads;
 
 std::string wx_to_utf8(const wxString& value)
 {
@@ -1127,13 +1097,14 @@ class Editor final : public wxEvtHandler
         if (request_json.empty() || request_json.size() > 1024 * 1024)
             throw std::runtime_error("The Rust lint request must contain between 1 byte and 1 MiB of JSON.");
 
+        auto* const worker_registry = &retired_worker_threads();
         auto job = std::make_shared<RustLintJob>();
         lint_job = job;
         set_busy(true);
         timer.StartOnce(100);
 
         try {
-            lint_thread = std::thread([job, request = request_json]() {
+            lint_thread = std::thread([job, request = request_json, worker_registry]() {
                 std::string response;
                 try {
                     const auto* bytes = reinterpret_cast<const std::uint8_t*>(request.data());
@@ -1153,6 +1124,7 @@ class Editor final : public wxEvtHandler
                     job->response = std::move(response);
                 }
                 job->complete.store(true, std::memory_order_release);
+                worker_registry->notify_completion();
             });
         } catch (...) {
             timer.Stop();
@@ -1264,7 +1236,7 @@ class Editor final : public wxEvtHandler
         timer.Stop();
         if (lint_thread.joinable()) {
             try {
-                retired_worker_threads().retain(std::move(lint_thread));
+                retired_worker_threads().retain(std::move(lint_thread), lint_job);
             } catch (...) {
                 // Allocation failure must not let a joinable thread escape its owning module.
                 if (lint_thread.joinable())

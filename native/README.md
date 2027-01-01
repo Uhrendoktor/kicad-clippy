@@ -118,10 +118,12 @@ Rust workspace. No Clippy executable is staged beside the extension.
   text positions.
 - A per-run cancellation control is not implemented. Closing/resetting the
   editor stops UI delivery, clears overlays and unsubscribes canvas input. An
-  in-flight Rust call remains on a joinable native worker transferred to a
-  module-lifetime registry; it is reaped when it completes during normal
-  operation, and any remaining call is joined before the native module unloads.
-  Editor close/reset does not block the GUI thread to wait for lint completion.
+  in-flight Rust call remains on a joinable native worker transferred with
+  its completion state to a module-lifetime registry. A dedicated reaper joins
+  completed workers and releases their thread handles off the GUI thread during
+  normal operation. Module unload stops the reaper and joins every remaining
+  call. Editor close/reset does not block the GUI thread to wait for lint
+  completion.
 - The CI workflow exercises Rust, FFI and Python contracts, a C++17
   syntax-only compile against the pinned KUA public headers plus system
   wxWidgets/pybind11 headers, and the native CLI/ERC smoke test. It still does
