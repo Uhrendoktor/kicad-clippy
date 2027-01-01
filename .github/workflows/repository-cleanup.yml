@@ -48,3 +48,43 @@ jobs:
           else
             python3 .github/scripts/repository_cleanup.py
           fi
+
+
+  prune-verified-merged-refs:
+    name: Delete refs proven fully merged into main
+    if: \${{ github.event_name == 'push' && startsWith(github.event.head_commit.message, 'RUN PRUNE VERIFIED MERGED REFS') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: \${{ github.sha }}
+          persist-credentials: true
+      - name: Verify ancestry and delete merged refs through Git transport
+        shell: bash
+        run: |
+          set -euo pipefail
+          git fetch --no-tags origin +refs/heads/main:refs/remotes/origin/main
+          delete_if_merged() {
+            local branch="$1"
+            local expected_sha="$2"
+            local remote_sha
+            remote_sha="$(git ls-remote --heads origin "refs/heads/$branch" | awk 'NR == 1 {print $1}')"
+            if [[ -z "$remote_sha" ]]; then
+              echo "already-absent: $branch"
+              return
+            fi
+            if [[ "$remote_sha" != "$expected_sha" ]]; then
+              echo "refused-changed-head: $branch expected=$expected_sha actual=$remote_sha"
+              return 1
+            fi
+            git fetch --no-tags origin "+refs/heads/$branch:refs/remotes/origin/$branch"
+            if ! git merge-base --is-ancestor "refs/remotes/origin/$branch" refs/remotes/origin/main; then
+              echo "refused-not-merged: $branch"
+              return 1
+            fi
+            git push origin --delete "$branch"
+            echo "deleted-merged-ref: $branch"
+          }
+          delete_if_merged "feat/sch006-subgroup-nesting" "a490e24549d3a1f2272901839ab9c3a2d00f3a10"
+          delete_if_merged "feature/sch026-sch028-single-crate-port" "2b4ac9febbff78a2824aed0eca823fdda63e3c50"
