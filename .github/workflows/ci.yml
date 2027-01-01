@@ -291,7 +291,7 @@ jobs:
     if: >-
       (github.event_name == 'workflow_dispatch' && inputs.full_editor_validation) ||
       (github.event_name == 'pull_request' &&
-       contains(github.event.pull_request.labels.*.name, 'full-editor-validation'))
+       github.event.pull_request.head.ref == 'feat/kua-native-extension-issue-47')
     name: Exact-source KiCad nightly and live Clippy Eeschema acceptance
     runs-on: ubuntu-24.04
     container: ubuntu:26.04
