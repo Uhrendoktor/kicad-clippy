@@ -159,7 +159,7 @@ def _format_report(report):
     navigation = []
     marks = []
 
-    for diagnostic in diagnostics:
+    for diagnostic_index, diagnostic in enumerate(diagnostics):
         if not isinstance(diagnostic, dict):
             raise ValueError("The Clippy report contains a malformed diagnostic entry.")
         code = str(diagnostic.get("code") or "UNKNOWN")
@@ -223,6 +223,7 @@ def _format_report(report):
 
                 if sheet_path and (uuid or related_point):
                     diagnostic_marks.append([
+                        str(diagnostic_index),
                         severity,
                         code,
                         message,
@@ -240,6 +241,7 @@ def _format_report(report):
         # geometry. Never infer a sheet path for a diagnostic that omitted one.
         if not diagnostic_marks and sheet_path and diagnostic_point:
             diagnostic_marks.append([
+                str(diagnostic_index),
                 severity,
                 code,
                 message,
