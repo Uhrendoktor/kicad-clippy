@@ -112,9 +112,11 @@ Rust workspace. No Clippy executable is staged beside the extension.
   byte offsets; they are not character offsets and are not yet mapped to editor
   text positions.
 - A per-run cancellation control is not implemented. Closing/resetting the
-  editor stops UI delivery, clears overlays and unsubscribes canvas input, but
-  an already-running Rust call is allowed to finish on its detached native
-  worker thread.
+  editor stops UI delivery, clears overlays and unsubscribes canvas input. An
+  in-flight Rust call remains on a joinable native worker transferred to a
+  module-lifetime registry; it is reaped when it completes during normal
+  operation, and any remaining call is joined before the native module unloads.
+  Editor close/reset does not block the GUI thread to wait for lint completion.
 - The CI workflow exercises Rust, FFI and Python contracts plus the native CLI
   ERC smoke test. It does not compile/load the KUA C++ module against a live
   matching KiCad/wxWidgets build. Native rendering, mouse-hover behavior,

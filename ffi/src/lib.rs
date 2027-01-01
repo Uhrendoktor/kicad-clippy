@@ -10,8 +10,14 @@ use std::{
 use serde_json::{Value, json};
 
 const MAX_REQUEST_BYTES: usize = 1024 * 1024;
+const MAX_RESPONSE_BYTES: usize = 9 * 1024 * 1024;
 
 fn encode_response(response: String) -> *mut c_char {
+    let response = if response.len() > MAX_RESPONSE_BYTES {
+        r#"{"ok":false,"error":"Rust lint response exceeds the 9 MiB output limit"}"#.to_owned()
+    } else {
+        response
+    };
     match CString::new(response) {
         Ok(value) => value.into_raw(),
         Err(_) => std::ptr::null_mut(),
@@ -88,7 +94,11 @@ pub unsafe extern "C" fn kicad_clippy_free_string(response_json: *mut c_char) {
 
 #[cfg(test)]
 mod tests {
-    use super::{MAX_REQUEST_BYTES, kicad_clippy_free_string, kicad_clippy_lint_json};
+    use super::{
+        MAX_REQUEST_BYTES, MAX_RESPONSE_BYTES, encode_response, kicad_clippy_free_string,
+        kicad_clippy_lint_json,
+    };
+    use serde_json::Value;
     use std::{ffi::CStr, ptr};
 
     /// Null requests produce an owned structured error rather than dereferencing a null pointer.
@@ -99,6 +109,46 @@ mod tests {
         let text = unsafe { CStr::from_ptr(response) }.to_string_lossy();
         assert!(text.contains("ok"));
         unsafe { kicad_clippy_free_string(response) };
+    }
+
+    /// Reports are capped before their response pointer crosses the native boundary.
+    #[test]
+    fn caps_large_responses_with_a_small_owned_error() {
+        let response = encode_response("x".repeat(MAX_RESPONSE_BYTES + 1));
+        assert!(!response.is_null());
+        let text = unsafe { CStr::from_ptr(response) }.to_string_lossy();
+        assert!(text.contains("9 MiB"));
+        unsafe { kicad_clippy_free_string(response) };
+    }
+
+    /// Calls the public Rust library through the actual C ABI and returns its versioned report.
+    #[test]
+    fn valid_request_round_trips_through_the_c_abi() {
+        use std::path::Path;
+
+        let fixture = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../tests/fixtures/minimal.kicad_sch");
+        assert!(fixture.is_file(), "fixture is missing: {}", fixture.display());
+        let request = serde_json::json!({
+            "schematic": fixture.to_string_lossy(),
+            "skip_erc": true
+        })
+        .to_string();
+        let response = unsafe { kicad_clippy_lint_json(request.as_ptr(), request.len()) };
+        if response.is_null() {
+            assert!(false, "Rust FFI did not allocate a response");
+            return;
+        }
+        let text = unsafe { CStr::from_ptr(response) }.to_string_lossy().into_owned();
+        unsafe { kicad_clippy_free_string(response) };
+        let parsed = serde_json::from_str::<Value>(&text);
+        assert!(parsed.is_ok(), "invalid FFI response: {text}");
+        if let Ok(value) = parsed {
+            assert_eq!(value["ok"], true);
+            assert_eq!(value["exit_code"], 0);
+            assert_eq!(value["report"]["schema_version"], "1");
+            assert!(value["report"]["diagnostics"].is_array());
+        }
     }
 
     /// The length cap is checked before the request pointer is read.

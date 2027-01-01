@@ -64,6 +64,33 @@ struct RustLintJob
     std::string response;
 };
 
+class RetiredWorkerThreads final
+{
+    std::mutex mutex;
+    std::vector<std::thread> workers;
+
+  public:
+    void retain(std::thread&& worker)
+    {
+        std::lock_guard<std::mutex> lock(mutex);
+        workers.push_back(std::move(worker));
+    }
+
+    ~RetiredWorkerThreads()
+    {
+        for (auto& worker : workers) {
+            if (worker.joinable())
+                worker.join();
+        }
+    }
+};
+
+RetiredWorkerThreads& retired_worker_threads()
+{
+    static RetiredWorkerThreads registry;
+    return registry;
+}
+
 bool aui_contains_window(const kua::aui_client& docking, kua::aui_manager_handle manager,
                          kua::window_handle window)
 {
@@ -138,7 +165,7 @@ class DiagnosticOverlayController final
 
     void clear_tooltip()
     {
-        if (!host || !tooltip_overlay)
+        if (hovered_hit == std::numeric_limits<std::size_t>::max() || !host || !tooltip_overlay)
             return;
         kua::graphics_client graphics(host);
         (void)graphics.clear_overlay(*tooltip_overlay);
@@ -199,6 +226,11 @@ class DiagnosticOverlayController final
 
     void clear_markings()
     {
+        const bool has_rendered_state = !drawn_document_uuid.empty() || !drawn_sheet_path.empty() ||
+                                        !hits.empty() ||
+                                        hovered_hit != std::numeric_limits<std::size_t>::max();
+        if (!has_rendered_state)
+            return;
         if (host) {
             kua::graphics_client graphics(host);
             if (markings_overlay)
@@ -379,12 +411,12 @@ class DiagnosticOverlayController final
             }
         }
 
-        if (best == hovered_hit)
-            return;
         if (best == std::numeric_limits<std::size_t>::max()) {
             clear_tooltip();
             return;
         }
+        // Redraw even when the same diagnostic remains under the pointer so
+        // the GAL callout follows pointer movement within that mark.
         hovered_hit = best;
         draw_tooltip(hits[best], event);
     }
@@ -425,6 +457,25 @@ class DiagnosticOverlayController final
     void refresh()
     {
         rebuild();
+    }
+
+    void check_scope()
+    {
+        if (closed || document_uuid.empty())
+            return;
+        kua::editor_client editor(host, frame);
+        const auto scope = editor.active_scope();
+        if (!scope || scope->document_uuid != document_uuid) {
+            clear_markings();
+            return;
+        }
+        if (drawn_document_uuid != scope->document_uuid || drawn_sheet_path != scope->sheet_path)
+            rebuild();
+    }
+
+    [[nodiscard]] bool needs_scope_poll() const
+    {
+        return !closed && !marks->empty();
     }
 
     void close()
@@ -477,6 +528,7 @@ class Editor final : public wxEvtHandler
     std::shared_ptr<DiagnosticOverlayController> overlay_state =
         std::make_shared<DiagnosticOverlayController>();
     std::shared_ptr<RustLintJob> lint_job;
+    std::thread lint_thread;
     std::function<void()> apply_report_filter;
     bool worker_busy{};
     bool closed{};
@@ -800,8 +852,12 @@ class Editor final : public wxEvtHandler
                 progress->Pulse();
 
             const auto job = lint_job;
-            if (!job)
+            if (!job) {
+                overlay_state->check_scope();
+                if (overlay_state->needs_scope_poll())
+                    timer.StartOnce(250);
                 return;
+            }
             if (!job->complete.load(std::memory_order_acquire)) {
                 timer.StartOnce(100);
                 return;
@@ -812,6 +868,8 @@ class Editor final : public wxEvtHandler
                 std::lock_guard<std::mutex> lock(job->mutex);
                 response = job->response;
             }
+            if (lint_thread.joinable())
+                lint_thread.join();
             if (lint_job == job)
                 lint_job.reset();
             set_busy(false);
@@ -854,7 +912,7 @@ class Editor final : public wxEvtHandler
         timer.StartOnce(100);
 
         try {
-            std::thread([job, request = request_json]() {
+            lint_thread = std::thread([job, request = request_json]() {
                 std::string response;
                 try {
                     const auto* bytes = reinterpret_cast<const std::uint8_t*>(request.data());
@@ -874,7 +932,7 @@ class Editor final : public wxEvtHandler
                     job->response = std::move(response);
                 }
                 job->complete.store(true, std::memory_order_release);
-            }).detach();
+            });
         } catch (...) {
             timer.Stop();
             if (lint_job == job)
@@ -971,6 +1029,8 @@ class Editor final : public wxEvtHandler
         if (apply_report_filter)
             apply_report_filter();
         overlay_state->set_report(document_uuid, report_marks, report_visible_indices);
+        if (overlay_state->needs_scope_poll())
+            timer.StartOnce(250);
         show_report_pane();
     }
 
@@ -981,6 +1041,15 @@ class Editor final : public wxEvtHandler
         closed = true;
         worker_busy = false;
         timer.Stop();
+        if (lint_thread.joinable()) {
+            try {
+                retired_worker_threads().retain(std::move(lint_thread));
+            } catch (...) {
+                // Allocation failure must not let a joinable thread escape its owning module.
+                if (lint_thread.joinable())
+                    lint_thread.join();
+            }
+        }
         lint_job.reset();
         if (frame) {
             frame->Unbind(wxEVT_IDLE, &Editor::on_idle, this);
