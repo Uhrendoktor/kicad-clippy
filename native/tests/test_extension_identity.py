@@ -202,6 +202,34 @@ class ExtensionIdentityTests(unittest.TestCase):
         self.assertEqual(extension._workers, [])
         self.assertFalse(worker_directory.exists())
 
+    def test_format_report_only_offers_related_items_with_uuid_and_sheet_scope(self):
+        report = {
+            "summary": {"errors": 0, "warnings": 0, "notes": 1, "excluded": 0},
+            "diagnostics": [
+                {
+                    "code": "SCH010",
+                    "severity": "note",
+                    "message": "informational finding",
+                    "sheet_path": "/root/child",
+                    "related": [
+                        {"description": "Pin", "uuid": "pin-uuid"},
+                        {"description": "Wire", "uuid": None},
+                        {"description": "Label", "uuid": ""},
+                    ],
+                },
+                {
+                    "code": "SCH011",
+                    "severity": "note",
+                    "message": "root-scope diagnostic",
+                    "related": [{"description": "No sheet", "uuid": "orphan-uuid"}],
+                },
+            ],
+        }
+
+        _, _, _, navigation = extension._format_report(report)
+
+        self.assertEqual(navigation, [[["Pin", "pin-uuid", "/root/child"]], []])
+
     def test_format_report_retains_full_diagnostic_context_and_byte_spans(self):
         report = {
             "summary": {"errors": 1, "warnings": 0, "notes": 1, "excluded": 0},
@@ -228,7 +256,7 @@ class ExtensionIdentityTests(unittest.TestCase):
             ],
         }
 
-        summary, rows, details = extension._format_report(report)
+        summary, rows, details, navigation = extension._format_report(report)
 
         self.assertIn("1 error(s)", summary)
         self.assertEqual(rows[0], [
@@ -240,6 +268,7 @@ class ExtensionIdentityTests(unittest.TestCase):
         self.assertIn("Schematic location: X 4.5 mm, Y 8.25 mm", details[0])
         self.assertIn("wire-item-uuid", details[0])
         self.assertIn("marked excluded", details[0])
+        self.assertEqual(navigation, [[["Wire", "wire-item-uuid", "/root/child-sheet"]]])
 
 if __name__ == "__main__":
     unittest.main()

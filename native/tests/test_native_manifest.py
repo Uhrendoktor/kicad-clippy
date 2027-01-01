@@ -84,6 +84,28 @@ class NativeManifestTests(unittest.TestCase):
         self.assertIn("_ui.set_busy(True)", extension)
         self.assertIn("_ui.set_busy(bool(pending))", extension)
 
+    def test_related_item_navigation_revalidates_exact_active_scope_without_editor_capture(self):
+        cpp = (NATIVE / "clippy_ui.cpp").read_text(encoding="utf-8")
+        extension = (NATIVE / "extension.py").read_text(encoding="utf-8")
+
+        self.assertIn("#include <kicad_unstable_api/editor_client.hpp>", cpp)
+        self.assertIn("const auto active_scope = editor.active_scope()", cpp)
+        self.assertIn("active_scope->document_uuid != *document_uuid_snapshot", cpp)
+        self.assertIn("active_scope->sheet_path != target[2]", cpp)
+        self.assertIn("editor.set_selected(item, true)", cpp)
+        self.assertIn("editor.focus(item, 0.2)", cpp)
+        self.assertIn("Open the diagnostic's exact sheet", cpp)
+        self.assertIn("report_navigation", cpp)
+        self.assertIn("diagnostic_navigation.append([description, uuid, sheet_path])", extension)
+
+        focus_start = cpp.index("focus_related->Bind(wxEVT_BUTTON")
+        focus_end = cpp.index("});", focus_start)
+        focus_binding = cpp[focus_start:focus_end]
+        self.assertNotIn("[this]", focus_binding)
+        self.assertIn("frame_weak", focus_binding)
+        self.assertIn("visible_snapshot", focus_binding)
+        self.assertIn("navigation_snapshot", focus_binding)
+
     def test_diagnostics_ui_filters_by_severity_and_search_without_editor_capture(self):
         cpp = (NATIVE / "clippy_ui.cpp").read_text(encoding="utf-8")
 

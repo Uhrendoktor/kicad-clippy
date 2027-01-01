@@ -155,6 +155,7 @@ def _format_report(report):
     )
     rows = []
     details = []
+    navigation = []
 
     for diagnostic in diagnostics:
         if not isinstance(diagnostic, dict):
@@ -199,6 +200,7 @@ def _format_report(report):
             y_mm = location.get("y_mm")
             if isinstance(x_mm, (int, float)) and isinstance(y_mm, (int, float)):
                 lines.append(f"Schematic location: X {x_mm:g} mm, Y {y_mm:g} mm")
+        diagnostic_navigation = []
         if isinstance(related, list) and related:
             lines.extend(["", "Related items:"])
             for item in related:
@@ -209,6 +211,8 @@ def _format_report(report):
                 related_text = f"- {description}"
                 if uuid:
                     related_text += f" (UUID {uuid})"
+                    if isinstance(uuid, str) and uuid and sheet_path:
+                        diagnostic_navigation.append([description, uuid, sheet_path])
                 related_location = item.get("location")
                 if isinstance(related_location, dict):
                     x_mm = related_location.get("x_mm")
@@ -219,8 +223,9 @@ def _format_report(report):
         if excluded:
             lines.extend(["", "This finding is marked excluded by KiCad or project configuration."])
         details.append("\n".join(lines))
+        navigation.append(diagnostic_navigation)
 
-    return summary_text, rows, details
+    return summary_text, rows, details, navigation
 
 def _poll_workers():
     """Consume atomic worker replies and discard results for stale documents."""
@@ -255,8 +260,8 @@ def _poll_workers():
                 _LOG.info("Discarding Clippy result for a document that is no longer active")
                 continue
             if _ui is not None:
-                summary_text, rows, details = _format_report(report)
-                _ui.render_report(summary_text, rows, details)
+                summary_text, rows, details, navigation = _format_report(report)
+                _ui.render_report(summary_text, rows, details, worker["document_uuid"], navigation)
                 _ui.status(summary_text)
         except Exception as error:  # noqa: BLE001 - surface malformed results without breaking timer delivery.
             _LOG.exception("Could not consume KiCad Clippy worker result")

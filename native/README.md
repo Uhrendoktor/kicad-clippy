@@ -8,11 +8,14 @@ The C++/wxWidgets binding provides a bottom-docked diagnostics pane with an
 indeterminate progress gauge while a worker is active, a native table, severity
 selector and case-insensitive text search over severity, rule, message, sheet
 and exclusion columns. The detail view displays normalized CLI diagnostic
-context, including source byte spans and related item UUIDs. The pane is
-created and tracked through KUA window/AUI clients; filtering and row selection
-use copied report data and weak window references rather than retaining the
-editor binding. Process cancellation and diagnostic-to-item navigation remain
-subsequent milestones.
+context, including source byte spans and related item UUIDs. When a diagnostic
+has a related-item UUID, the native pane offers selection and focus only when
+the current root document UUID and full active sheet-instance path exactly
+match the report's copied scope. Other-sheet targets are not activated
+implicitly. The pane is created and tracked through KUA window/AUI clients;
+filtering, row selection and navigation use copied report data and weak window
+references rather than retaining the editor binding. Process cancellation
+remains a subsequent milestone.
 
 ## Build prerequisites
 
@@ -90,8 +93,14 @@ back to PATH only after checking the packaged location.
 - Diagnostic rows can be filtered by severity or case-insensitive text search
   across severity, rule, message, sheet path and exclusion state. The pane
   distinguishes an empty report from filters with no matches.
-- Selection/focus navigation and a per-run cancel control are not yet
-  implemented.
+- A related-item focus action is available only for UUID-bearing entries whose
+  diagnostic sheet path exactly matches the current active sheet and whose
+  root UUID still matches the report. The action revalidates the scope at click
+  time, then asks KUA to select and focus the item. It does not activate another
+  sheet; targets without a trustworthy UUID or matching scope remain
+  informational only.
+- A per-run cancel control is not implemented. The current KUA one-shot worker
+  API does not expose safe process-tree cancellation.
 - Closing/resetting the editor tears down the KUA-managed pane and its Python
   result directory; cancelling an already-running child process is not yet
   supported.

@@ -7,12 +7,14 @@
  */
 
 #include <kicad_unstable_api/aui_client.hpp>
+#include <kicad_unstable_api/editor_client.hpp>
 #include <kicad_unstable_api/kua.hpp>
 #include <kicad_unstable_api/native_editor.hpp>
 #include <kicad_unstable_api/window_client.hpp>
 #include <pybind11/pybind11.h>
 #include <pybind11/stl.h>
 
+#include <wx/button.h>
 #include <wx/choice.h>
 #include <wx/event.h>
 #include <wx/frame.h>
@@ -43,6 +45,7 @@ namespace py = pybind11;
 using Send = std::function<void(const std::string&, const std::string&)>;
 using DiagnosticRows = std::vector<std::vector<std::string>>;
 using DiagnosticDetails = std::vector<std::string>;
+using DiagnosticNavigation = std::vector<std::vector<std::vector<std::string>>>;
 
 namespace
 {
@@ -73,6 +76,8 @@ class Editor final : public wxEvtHandler
     wxWeakRef<wxChoice> report_severity;
     wxWeakRef<wxStaticText> report_filter_status;
     wxWeakRef<wxGauge> report_progress;
+    wxWeakRef<wxChoice> report_related_choice;
+    wxWeakRef<wxButton> report_focus_related;
     Send send;
     const KUA_HostApi* host{};
     kua::editor_frame_handle editor_frame;
@@ -82,6 +87,8 @@ class Editor final : public wxEvtHandler
     std::shared_ptr<DiagnosticDetails> report_details = std::make_shared<DiagnosticDetails>();
     std::shared_ptr<std::vector<std::size_t>> report_visible_indices =
         std::make_shared<std::vector<std::size_t>>();
+    std::shared_ptr<DiagnosticNavigation> report_navigation = std::make_shared<DiagnosticNavigation>();
+    std::shared_ptr<std::string> report_document_uuid = std::make_shared<std::string>();
     std::function<void()> apply_report_filter;
     bool worker_busy{};
     bool closed{};
@@ -158,6 +165,18 @@ class Editor final : public wxEvtHandler
         detail->SetName("kicad.clippy.diagnostics.detail");
         detail->SetMargins(panel->FromDIP(8), panel->FromDIP(6));
         layout->Add(detail, 0, wxEXPAND | wxLEFT | wxRIGHT | wxBOTTOM, gap);
+
+        auto* navigation_layout = new wxBoxSizer(wxHORIZONTAL);
+        auto* related_choice = new wxChoice(panel, wxID_ANY);
+        related_choice->SetName("kicad.clippy.diagnostics.related-item");
+        related_choice->SetToolTip("Related items on the diagnostic's exact sheet instance.");
+        navigation_layout->Add(related_choice, 1, wxEXPAND | wxRIGHT, gap);
+        auto* focus_related = new wxButton(panel, wxID_ANY, "Focus related item");
+        focus_related->SetName("kicad.clippy.diagnostics.focus-related");
+        focus_related->SetToolTip("Select and zoom to a related item on the currently active sheet.");
+        focus_related->Disable();
+        navigation_layout->Add(focus_related, 0, wxALIGN_CENTER_VERTICAL);
+        layout->Add(navigation_layout, 0, wxEXPAND | wxLEFT | wxRIGHT | wxBOTTOM, gap);
         panel->SetSizer(layout);
         panel->SetMinSize(panel->FromDIP(wxSize(560, 260)));
 
@@ -169,9 +188,16 @@ class Editor final : public wxEvtHandler
         const wxWeakRef<wxSearchCtrl> search_weak(search);
         const wxWeakRef<wxChoice> severity_weak(severity);
         const wxWeakRef<wxStaticText> filter_status_weak(filter_status);
+        const wxWeakRef<wxChoice> related_choice_weak(related_choice);
+        const wxWeakRef<wxButton> focus_related_weak(focus_related);
+        const wxWeakRef<wxFrame> frame_weak(owner);
         const auto rows_snapshot = report_diagnostic_rows;
         const auto details_snapshot = report_details;
         const auto visible_snapshot = report_visible_indices;
+        const auto navigation_snapshot = report_navigation;
+        const auto document_uuid_snapshot = report_document_uuid;
+        const auto host_snapshot = host;
+        const auto editor_frame_snapshot = editor_frame;
 
         apply_report_filter = [rows_weak, detail_weak, search_weak, severity_weak,
                                filter_status_weak, rows_snapshot, details_snapshot,
@@ -241,22 +267,113 @@ class Editor final : public wxEvtHandler
                 else
                     control->ChangeValue("Select a diagnostic row to see its explanation, suggested help, source span and related items.");
             }
-            (void)details_snapshot;
+            if (auto* choice = related_choice_weak.get()) {
+                choice->Clear();
+                choice->Disable();
+            }
+            if (auto* button = focus_related_weak.get())
+                button->Disable();
         };
 
         list->Bind(wxEVT_LIST_ITEM_SELECTED,
-                   [detail_weak, details_snapshot, visible_snapshot](wxListEvent& event) {
+                   [detail_weak, details_snapshot, visible_snapshot, navigation_snapshot,
+                    related_choice_weak, focus_related_weak](wxListEvent& event) {
             auto* control = detail_weak.get();
-            if (!control)
+            auto* choice = related_choice_weak.get();
+            auto* button = focus_related_weak.get();
+            if (!control || !choice || !button)
                 return;
+            choice->Clear();
+            button->Disable();
+
             const long index = event.GetIndex();
             const auto& visible = *visible_snapshot;
             const auto& details = *details_snapshot;
-            if (index >= 0 && static_cast<std::size_t>(index) < visible.size()) {
-                const std::size_t source_index = visible[static_cast<std::size_t>(index)];
-                if (source_index < details.size())
-                    control->ChangeValue(wxString::FromUTF8(details[source_index].c_str()));
+            if (index < 0 || static_cast<std::size_t>(index) >= visible.size())
+                return;
+            const std::size_t source_index = visible[static_cast<std::size_t>(index)];
+            if (source_index < details.size())
+                control->ChangeValue(wxString::FromUTF8(details[source_index].c_str()));
+            if (source_index >= navigation_snapshot->size())
+                return;
+
+            for (const auto& target : (*navigation_snapshot)[source_index]) {
+                if (target.size() < 3)
+                    continue;
+                const std::string label = target[0] + " (" + target[1] + ")";
+                choice->Append(wxString::FromUTF8(label.c_str()));
             }
+            if (choice->GetCount() > 0) {
+                choice->SetSelection(0);
+                choice->Enable();
+                button->Enable();
+            }
+        });
+
+        focus_related->Bind(wxEVT_BUTTON,
+                            [choice_weak = wxWeakRef<wxChoice>(related_choice),
+                             rows_weak, visible_snapshot, navigation_snapshot,
+                             document_uuid_snapshot, frame_weak, host_snapshot,
+                             editor_frame_snapshot](wxCommandEvent&) {
+            auto* choice = choice_weak.get();
+            auto* owner_frame = frame_weak.get();
+            auto* list_control = rows_weak.get();
+            if (!choice || !owner_frame || !list_control)
+                return;
+            auto show_status = [owner_frame](const char* message) {
+                if (auto* bar = owner_frame->GetStatusBar())
+                    bar->SetStatusText(wxString::FromUTF8(message));
+            };
+
+            const long visible_row =
+                list_control->GetNextItem(-1, wxLIST_NEXT_ALL, wxLIST_STATE_SELECTED);
+            if (visible_row < 0 || static_cast<std::size_t>(visible_row) >= visible_snapshot->size()) {
+                show_status("Select a diagnostic row before focusing a related item.");
+                return;
+            }
+            const std::size_t source_index = (*visible_snapshot)[static_cast<std::size_t>(visible_row)];
+            if (source_index >= navigation_snapshot->size()) {
+                show_status("No navigable related item is available for this diagnostic.");
+                return;
+            }
+            const int candidate_index = choice->GetSelection();
+            const auto& candidates = (*navigation_snapshot)[source_index];
+            if (candidate_index < 0 || static_cast<std::size_t>(candidate_index) >= candidates.size()) {
+                show_status("Choose a related item to focus.");
+                return;
+            }
+            const auto& target = candidates[static_cast<std::size_t>(candidate_index)];
+            if (target.size() < 3 || target[1].empty() || target[2].empty() ||
+                document_uuid_snapshot->empty()) {
+                show_status("This diagnostic does not contain a complete document, sheet and item identity.");
+                return;
+            }
+
+            // KUA addresses items by root document + full sheet-instance path + item UUID.
+            // Revalidate the exact active scope at click time; never navigate across sheets.
+            kua::editor_client editor(host_snapshot, editor_frame_snapshot);
+            const auto active_scope = editor.active_scope();
+            if (!active_scope || active_scope->document_uuid != *document_uuid_snapshot ||
+                active_scope->sheet_path != target[2]) {
+                show_status("Open the diagnostic's exact sheet in the originating schematic before focusing this item.");
+                return;
+            }
+
+            const kua::item_ref item{*active_scope, target[1]};
+            const auto selected = editor.set_selected(item, true);
+            if (selected != kua::editor_result::applied) {
+                show_status(selected == kua::editor_result::not_applied
+                                ? "KiCad could not resolve the related item on this sheet."
+                                : "KiCad rejected the related-item selection request.");
+                return;
+            }
+            const auto focused = editor.focus(item, 0.2);
+            if (focused == kua::editor_result::applied)
+                show_status("Focused the related item.");
+            else
+                show_status(focused == kua::editor_result::not_applied
+                                ? "The related item has no focusable geometry."
+                                : "KiCad rejected the related-item focus request.");
         });
 
         search->Bind(wxEVT_TEXT, [filter = apply_report_filter](wxCommandEvent&) { filter(); });
@@ -300,6 +417,8 @@ class Editor final : public wxEvtHandler
         report_severity = severity;
         report_filter_status = filter_status;
         report_progress = progress;
+        report_related_choice = related_choice;
+        report_focus_related = focus_related;
     }
 
     void show_report_pane()
@@ -462,7 +581,8 @@ class Editor final : public wxEvtHandler
         wxMessageBox(wxString::FromUTF8(message), "KiCad Clippy", style, frame.get());
     }
 
-    void render_report(const std::string& summary, const DiagnosticRows& rows, const DiagnosticDetails& details)
+    void render_report(const std::string& summary, const DiagnosticRows& rows, const DiagnosticDetails& details,
+                       const std::string& document_uuid, const DiagnosticNavigation& navigation)
     {
         if (closed)
             return;
@@ -471,7 +591,15 @@ class Editor final : public wxEvtHandler
 
         *report_diagnostic_rows = rows;
         *report_details = details;
+        *report_navigation = navigation;
+        *report_document_uuid = document_uuid;
         report_visible_indices->clear();
+        if (auto* choice = report_related_choice.get()) {
+            choice->Clear();
+            choice->Disable();
+        }
+        if (auto* button = report_focus_related.get())
+            button->Disable();
         if (auto* control = report_summary.get())
             control->SetLabel(wxString::FromUTF8(summary.c_str()));
 
@@ -534,6 +662,10 @@ class Editor final : public wxEvtHandler
         report_severity = nullptr;
         report_filter_status = nullptr;
         report_progress = nullptr;
+        report_related_choice = nullptr;
+        report_focus_related = nullptr;
+        report_navigation->clear();
+        report_document_uuid->clear();
         frame = nullptr;
         send = {};
     }
@@ -548,6 +680,7 @@ void kua_bind_plugin(py::module_& module)
         .def("status", &Editor::status, py::arg("message"))
         .def("set_busy", &Editor::set_busy, py::arg("busy"))
         .def("notify", &Editor::notify, py::arg("message"), py::arg("error") = false)
-        .def("render_report", &Editor::render_report, py::arg("summary"), py::arg("rows"), py::arg("details"))
+        .def("render_report", &Editor::render_report, py::arg("summary"), py::arg("rows"), py::arg("details"),
+             py::arg("document_uuid"), py::arg("navigation"))
         .def("close", &Editor::close);
 }
