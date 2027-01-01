@@ -117,7 +117,47 @@ jobs:
       - name: Build release binary
         run: cargo build --release --locked
 
-${job}  native-erc:
+  native-cxx-contract:
+    name: Native KUA C++ header contract
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install wxWidgets and pybind11 development headers
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo apt-get -o Acquire::Retries=3 update
+          sudo apt-get -o Acquire::Retries=3 install -y --no-install-recommends \
+            build-essential git libwxgtk3.2-dev pybind11-dev python3-dev
+
+      - name: Fetch the pinned KUA public API headers
+        shell: bash
+        run: |
+          set -euo pipefail
+          KUA_COMMIT="bb5262d7a00b3b176ed99543b6e715a56d1a09f1"
+          git init "$RUNNER_TEMP/kua"
+          git -C "$RUNNER_TEMP/kua" remote add origin https://github.com/Uhrendoktor/kicad-unstable-api.git
+          git -C "$RUNNER_TEMP/kua" fetch --depth=1 origin "$KUA_COMMIT"
+          git -C "$RUNNER_TEMP/kua" checkout --detach FETCH_HEAD
+          test "$(git -C "$RUNNER_TEMP/kua" rev-parse HEAD)" = "$KUA_COMMIT"
+
+      - name: Compile the native extension against pinned KUA, wxWidgets and pybind11 headers
+        shell: bash
+        run: |
+          set -euo pipefail
+          wx_cxxflags="$(wx-config --cxxflags)"
+          python_includes="$(python3-config --includes)"
+          # shellcheck disable=SC2086
+          c++ -std=c++17 -fsyntax-only \
+            -I native \
+            -I "$RUNNER_TEMP/kua/include" \
+            -I /usr/include/pybind11 \
+            $wx_cxxflags $python_includes \
+            native/clippy_ui.cpp
+
+  native-erc:
     name: Native KiCad ERC smoke test
     runs-on: ubuntu-24.04
     timeout-minutes: 30
