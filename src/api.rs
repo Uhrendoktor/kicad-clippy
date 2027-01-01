@@ -53,8 +53,8 @@ pub struct LintRequest {
 pub fn lint_json(request_json: &str) -> Result<String, String> {
     let request: LintRequest = serde_json::from_str(request_json)
         .map_err(|error| format!("invalid lint request JSON: {error}"))?;
-    let (report, _source) = crate::cli::build_lint_output(&request)
-        .map_err(|error| error.to_string())?;
+    let (report, _source) =
+        crate::cli::build_lint_output(&request).map_err(|error| error.to_string())?;
     serde_json::to_string_pretty(&report)
         .map_err(|error| format!("could not serialize lint report: {error}"))
 }
@@ -69,7 +69,11 @@ mod tests {
     fn rejects_unknown_request_fields() {
         let result = lint_json(r#"{"schematic":"missing.kicad_sch","unknown_option":true}"#);
         assert!(result.is_err());
-        assert!(result.err().is_some_and(|error| error.contains("unknown field")));
+        assert!(
+            result
+                .err()
+                .is_some_and(|error| error.contains("unknown field"))
+        );
     }
 
     /// The API returns the same versioned report contract without writing CLI output.

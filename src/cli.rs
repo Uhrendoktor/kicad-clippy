@@ -276,7 +276,11 @@ fn lint(request: LintRequest, format: OutputFormat) -> Result<ExitCode, CliError
             .and_then(serde_json::Value::as_u64)
             .unwrap_or(1);
         writeln!(io::stdout().lock(), "{report_json}")?;
-        return Ok(if errors == 0 { ExitCode::SUCCESS } else { ExitCode::FAILURE });
+        return Ok(if errors == 0 {
+            ExitCode::SUCCESS
+        } else {
+            ExitCode::FAILURE
+        });
     }
 
     let (output, schematic) = build_lint_output(&request)?;
@@ -307,8 +311,16 @@ pub(crate) fn build_lint_output(
     }
     let schematic_path = &request.schematic;
     let schematic = SchematicDocument::from_path(schematic_path)?;
-    let board = request.board.as_deref().map(BoardDocument::from_path).transpose()?;
-    let project = request.project.as_deref().map(project_settings_from_project).transpose()?;
+    let board = request
+        .board
+        .as_deref()
+        .map(BoardDocument::from_path)
+        .transpose()?;
+    let project = request
+        .project
+        .as_deref()
+        .map(project_settings_from_project)
+        .transpose()?;
     let default_schematic_line_stroke_width_mm = project
         .as_ref()
         .and_then(project_default_schematic_line_stroke_width_mm);
