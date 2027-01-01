@@ -75,6 +75,13 @@ class NativeManifestTests(unittest.TestCase):
         self.assertIn("kicad_clippy_lint_json", source)
         self.assertIn("kicad_clippy_free_string", source)
 
+    def test_windows_native_consumers_link_rust_system_libraries(self):
+        production = (NATIVE / "CMakeLists.txt").read_text(encoding="utf-8")
+        smoke = (NATIVE / "tests" / "ffi-link-smoke" / "CMakeLists.txt").read_text(encoding="utf-8")
+        libraries = "kernel32 ntdll userenv ws2_32"
+        self.assertIn(f"target_link_libraries(kicad_clippy_native PRIVATE {libraries})", production)
+        self.assertIn(f"target_link_libraries(kicad_clippy_ffi_link_smoke PRIVATE {libraries})", smoke)
+
     def test_native_lint_options_dialog_maps_all_existing_cli_request_fields(self):
         cpp = (NATIVE / "clippy_ui.cpp").read_text(encoding="utf-8")
         extension = (NATIVE / "extension.py").read_text(encoding="utf-8")

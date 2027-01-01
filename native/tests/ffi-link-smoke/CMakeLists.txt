@@ -22,7 +22,10 @@ add_executable(kicad_clippy_ffi_link_smoke ../ffi_link_smoke.cpp)
 target_compile_features(kicad_clippy_ffi_link_smoke PRIVATE cxx_std_17)
 target_link_libraries(kicad_clippy_ffi_link_smoke PRIVATE kicad_clippy_rust_ffi)
 
-if(UNIX AND NOT APPLE)
+if(WIN32)
+    # Rust's staticlib leaves Windows system import libraries to the consumer.
+    target_link_libraries(kicad_clippy_ffi_link_smoke PRIVATE kernel32 ntdll userenv ws2_32)
+elseif(UNIX AND NOT APPLE)
     target_link_libraries(kicad_clippy_ffi_link_smoke PRIVATE pthread dl m rt)
 endif()
 
