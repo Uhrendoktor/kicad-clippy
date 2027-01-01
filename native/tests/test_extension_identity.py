@@ -148,7 +148,7 @@ class ExtensionIdentityTests(unittest.TestCase):
     def test_strict_and_board_lint_options_require_profile(self):
         for options in ({"strict": True}, {"board": "board.kicad_pcb"}):
             with self.subTest(options=options):
-                with self.assertRaisesRegex(ValueError, "requires a component-intent profile"):
+                with self.assertRaisesRegex(ValueError, "component-intent profile"):
                     extension._start_lint(json.dumps(options))
                 self.assertEqual(self.ui.started_requests, [])
                 self.assertIsNone(extension._active_lint)

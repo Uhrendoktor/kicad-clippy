@@ -68,7 +68,7 @@ class NativeManifestTests(unittest.TestCase):
         self.assertIn('send("lint", options)', cpp)
         self.assertIn("def _build_lint_request(schematic_path, options_json=\"{}\")", extension)
         for field in ("skip_erc", "kicad_cli", "project", "profile", "policy", "board", "strict"):
-            self.assertIn(f'"{field}"', cpp)
+            self.assertIn(f'\\\"{field}\\\":', cpp)
             self.assertIn(field, extension)
         self.assertIn("strict and \"profile\" not in request", extension)
         self.assertIn('"board" in request and "profile" not in request', extension)
