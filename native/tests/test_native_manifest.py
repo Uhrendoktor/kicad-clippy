@@ -160,6 +160,7 @@ class NativeManifestTests(unittest.TestCase):
         self.assertIn("native-live-eeschema:", workflow)
         self.assertIn("full_editor_validation", workflow)
         self.assertIn("full-editor-validation", workflow)
+        self.assertIn("feat/kua-native-extension-issue-47", workflow)
         self.assertIn("startsWith(github.event.head_commit.message, '[full-editor-validation]')", workflow)
         self.assertIn("KUA_COMMIT: bb5262d7a00b3b176ed99543b6e715a56d1a09f1", workflow)
         self.assertIn('KICAD_CLIPPY_LIVE_SMOKE: "1"', workflow)
