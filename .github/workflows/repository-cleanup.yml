@@ -52,13 +52,12 @@ jobs:
 
   prune-verified-merged-refs:
     name: Delete refs proven fully merged into main
-    if: \${{ github.event_name == 'push' && startsWith(github.event.head_commit.message, 'RUN PRUNE VERIFIED MERGED REFS') }}
+    if: github.event_name == 'push' && startsWith(github.event.head_commit.message, 'RUN PRUNE VERIFIED MERGED REFS')
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: \${{ github.sha }}
           persist-credentials: true
       - name: Verify ancestry and delete merged refs through Git transport
         shell: bash
