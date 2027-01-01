@@ -9,6 +9,7 @@ from __future__ import annotations
 import json
 import logging
 import math
+import os
 from pathlib import Path
 
 import kua
@@ -19,12 +20,29 @@ _ui = None
 _active_lint = None
 _RESULT_LIMIT_BYTES = 9 * 1024 * 1024
 _SOURCE_POSITION_LIMIT_BYTES = 16 * 1024 * 1024
+_LIVE_SMOKE_ENV = "KICAD_CLIPPY_LIVE_SMOKE"
+
+
+def _live_smoke_enabled():
+    """Return whether the opt-in exact-KiCad integration probe is active."""
+    return os.environ.get(_LIVE_SMOKE_ENV) == "1"
+
+
+def _live_smoke_log(message):
+    """Emit a machine-readable breadcrumb only during the opt-in live smoke."""
+    if not _live_smoke_enabled():
+        return
+    try:
+        kua.host.core().log(1, f"KiCad Clippy live smoke: {message}")
+    except Exception:  # noqa: BLE001 - smoke breadcrumbs must not alter extension lifecycle.
+        _LOG.exception("Could not emit a live Eeschema smoke breadcrumb")
 
 
 def initialize(native):
     """Retain this interpreter's native binding before editor notifications."""
     global _native
     _native = native
+    _live_smoke_log("extension initialized")
 
 
 def on_editor_created():
@@ -34,6 +52,13 @@ def on_editor_created():
     if editor is None or editor.kind() != kua.EditorKind.schematic:
         return
     _ui = _native.Editor(on_command)
+    _live_smoke_log("Eeschema native menu ready")
+    if _live_smoke_enabled():
+        try:
+            _start_lint('{"skip_erc":true}')
+        except Exception as error:  # noqa: BLE001 - surface live acceptance failures in the editor process log.
+            _live_smoke_log(f"lint start failed: {error}")
+            raise
 
 
 def on_command(action, value):
@@ -404,8 +429,15 @@ def _consume_lint_result(response_text):
             _LOG.info("Discarding Rust lint results because the source changed while formatting details")
             return
         if _ui is not None:
-            _ui.render_report(summary_text, rows, details, snapshot["document_uuid"], marks)
+            overlay_count = _ui.render_report(
+                summary_text, rows, details, snapshot["document_uuid"], marks
+            )
             _ui.status(summary_text)
+            if _live_smoke_enabled():
+                _live_smoke_log(
+                    f"lint complete diagnostics={len(report['diagnostics'])} "
+                    f"overlay_marks={overlay_count}"
+                )
     except Exception as error:  # noqa: BLE001 - contain malformed library replies at the native boundary.
         _LOG.exception("Could not consume Rust lint library response")
         if _ui is not None:
@@ -424,3 +456,4 @@ def on_editor_reset():
 def shutdown():
     """Make final teardown idempotent after editor reset."""
     on_editor_reset()
+    _live_smoke_log("shutdown")

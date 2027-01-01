@@ -526,6 +526,11 @@ class DiagnosticOverlayController final
         rebuild();
     }
 
+    [[nodiscard]] std::size_t visible_hit_count() const noexcept
+    {
+        return hits.size();
+    }
+
     void check_scope()
     {
         if (closed || document_uuid.empty())
@@ -1182,11 +1187,12 @@ class Editor final : public wxEvtHandler
         wxMessageBox(wxString::FromUTF8(message), "KiCad Clippy", style, frame.get());
     }
 
-    void render_report(const std::string& summary, const DiagnosticRows& rows, const DiagnosticDetails& details,
-                       const std::string& document_uuid, const DiagnosticMarks& marks)
+    std::size_t render_report(const std::string& summary, const DiagnosticRows& rows,
+                              const DiagnosticDetails& details, const std::string& document_uuid,
+                              const DiagnosticMarks& marks)
     {
         if (closed)
-            return;
+            return 0;
         if (!report_panel)
             create_report_pane();
 
@@ -1225,6 +1231,7 @@ class Editor final : public wxEvtHandler
         if (overlay_state->needs_scope_poll())
             timer.StartOnce(250);
         show_report_pane();
+        return overlay_state->visible_hit_count();
     }
 
     void close()

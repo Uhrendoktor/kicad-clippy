@@ -138,6 +138,9 @@ class NativeManifestTests(unittest.TestCase):
         self.assertIn("using kicad_clippy::native_detail::retired_worker_threads", cpp)
         self.assertIn("worker_registry->notify_completion()", cpp)
         self.assertIn("std::shared_ptr<RustLintJob> job", header)
+        self.assertIn("std::size_t visible_hit_count() const noexcept", cpp)
+        self.assertIn("return overlay_state->visible_hit_count();", cpp)
+        self.assertIn("std::size_t render_report(", cpp)
         self.assertIn("std::condition_variable changed", header)
         self.assertIn("std::thread reaper", header)
         self.assertIn("worker.job->complete.load(std::memory_order_acquire)", header)
@@ -149,6 +152,20 @@ class NativeManifestTests(unittest.TestCase):
         self.assertIn("reaper.join()", header)
         self.assertIn("workers.emplace_back()", header)
         self.assertIn("wait_until_idle_for", header)
+
+    def test_live_eeschema_smoke_is_opt_in_and_exercises_lint_render_and_shutdown(self):
+        extension = (NATIVE / "extension.py").read_text(encoding="utf-8")
+        cpp = (NATIVE / "clippy_ui.cpp").read_text(encoding="utf-8")
+
+        self.assertIn('_LIVE_SMOKE_ENV = "KICAD_CLIPPY_LIVE_SMOKE"', extension)
+        self.assertIn('if not _live_smoke_enabled():', extension)
+        self.assertIn('kua.host.core().log(1, f"KiCad Clippy live smoke: {message}")', extension)
+        self.assertIn('_live_smoke_log("Eeschema native menu ready")', extension)
+        self.assertIn('_start_lint(\'{"skip_erc":true}\')', extension)
+        self.assertIn('f"lint complete diagnostics={len(report[\'diagnostics\'])} "', extension)
+        self.assertIn('_live_smoke_log("shutdown")', extension)
+        self.assertIn("return overlay_state->visible_hit_count();", cpp)
+        self.assertIn("std::size_t visible_hit_count() const noexcept", cpp)
 
     def test_native_overlay_draws_scoped_bounds_and_non_consuming_hover_callouts(self):
         cpp = (NATIVE / "clippy_ui.cpp").read_text(encoding="utf-8")
