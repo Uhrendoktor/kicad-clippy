@@ -54,6 +54,8 @@ class NativeManifestTests(unittest.TestCase):
         for runner in ("ubuntu-24.04", "macos-15", "windows-2022"):
             self.assertIn(runner, workflow)
         self.assertIn("cargo build --release --locked --manifest-path ffi/Cargo.toml", workflow)
+        self.assertIn('if [[ "$RUNNER_OS" == "Windows" ]]', workflow)
+        self.assertIn('-C link-arg=/STACK:8388608', workflow)
         self.assertIn("kicad_clippy_ffi.lib", workflow)
         self.assertIn("libkicad_clippy_ffi.a", workflow)
         self.assertIn("ctest --test-dir build/ffi-link-smoke", workflow)
@@ -263,7 +265,10 @@ class NativeManifestTests(unittest.TestCase):
         self.assertIn("world_units_per_pixel_y", cpp)
         self.assertIn("glyph_width, glyph_height", cpp)
         self.assertIn("overlay_state->check_scope();", cpp)
-        self.assertIn("hit.area < best_area", cpp)
+        self.assertIn(
+            "hit.area < best_area",
+            (NATIVE / "overlay_hit_test.hpp").read_text(encoding="utf-8"),
+        )
         self.assertIn("KUA_UI_CANVAS_POINTER_MOVE", cpp)
         self.assertIn("ui_canvas_input_subscribe", cpp)
         self.assertIn("ui_canvas_input_unsubscribe", cpp)

@@ -212,7 +212,15 @@ jobs:
 
       - name: Build Rust FFI static library
         shell: bash
-        run: cargo build --release --locked --manifest-path ffi/Cargo.toml
+        run: |
+          set -euo pipefail
+          if [[ "$RUNNER_OS" == "Windows" ]]; then
+            # The upstream NewStroke font build script constructs a 10,239-entry
+            # glyph table. Increase the host executable stack for that build script.
+            export RUSTFLAGS="${RUSTFLAGS:+$RUSTFLAGS }-C link-arg=/STACK:8388608"
+            echo "Using an 8 MiB Windows stack reserve for Rust build scripts."
+          fi
+          cargo build --release --locked --manifest-path ffi/Cargo.toml
 
       - name: Link and run native C++ caller
         shell: bash
