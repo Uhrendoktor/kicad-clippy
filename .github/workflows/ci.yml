@@ -232,6 +232,8 @@ jobs:
 
   native-live-eeschema:
     if: >-
+      (github.event_name == 'push' &&
+       startsWith(github.event.head_commit.message, '[full-editor-validation]')) ||
       (github.event_name == 'workflow_dispatch' && inputs.full_editor_validation) ||
       (github.event_name == 'pull_request' &&
        contains(github.event.pull_request.labels.*.name, 'full-editor-validation'))
@@ -431,7 +433,7 @@ jobs:
           echo "KUA_PCBNEW_INSTALL_DIR=$pcbnew_dir" >> "$GITHUB_ENV"
           echo "KUA_EESCHEMA_BIN=$eeschema_bin" >> "$GITHUB_ENV"
           echo "KUA_PCBNEW_BIN=$pcbnew_bin" >> "$GITHUB_ENV"
-          echo "LD_LIBRARY_PATH=$(dirname "$gal_lib")" >> "$GITHUB_ENV"
+          echo "LD_LIBRARY_PATH=$(dirname "$gal_lib"):$(printenv LD_LIBRARY_PATH || true)" >> "$GITHUB_ENV"
           mkdir -p "$RUNNER_TEMP/kua-stock-kifaces"
           cp "$eeschema_kiface" "$RUNNER_TEMP/kua-stock-kifaces/_eeschema.kiface"
           cp "$pcbnew_kiface" "$RUNNER_TEMP/kua-stock-kifaces/_pcbnew.kiface"
