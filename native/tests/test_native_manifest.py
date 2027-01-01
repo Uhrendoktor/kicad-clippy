@@ -33,6 +33,11 @@ class NativeManifestTests(unittest.TestCase):
         self.assertIn("BINDINGS clippy_ui.cpp", cmake)
         self.assertNotIn("WORKER lint_worker.py", cmake)
         self.assertIn("add_library(kicad_clippy_rust_ffi STATIC IMPORTED GLOBAL)", cmake)
+        workflow = (ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
+        self.assertIn("Native KUA C++ header contract", workflow)
+        self.assertIn("bb5262d7a00b3b176ed99543b6e715a56d1a09f1", workflow)
+        self.assertIn("native/clippy_ui.cpp", workflow)
+        self.assertIn("-std=c++17 -fsyntax-only", workflow)
         self.assertIn("ffi/Cargo.toml", cmake)
         self.assertIn("PYPROJECT pyproject.toml", cmake)
         self.assertIn("KUA_WX_BUILD_CONFIG", cmake)
@@ -104,14 +109,32 @@ class NativeManifestTests(unittest.TestCase):
         self.assertNotIn("};\n\n\n{\nbool aui_contains_window", cpp)
         self.assertIn("editor.active_scope()", cpp)
         self.assertIn("scope->document_uuid != document_uuid", cpp)
-        self.assertIn("mark[6] != scope->sheet_path", cpp)
+        self.assertIn("scoped_sheet_path != scope->sheet_path", cpp)
+        self.assertIn("if (!visible(diagnostic_index, *visible_indices))", cpp)
+        self.assertLess(
+            cpp.index("if (!visible(diagnostic_index, *visible_indices))"),
+            cpp.index("if (scoped_sheet_path.empty() || scoped_sheet_path != scope->sheet_path)"),
+        )
+        self.assertNotIn(
+            "!visible(diagnostic_index, *visible_indices) || mark[6] != scope->sheet_path",
+            cpp,
+        )
         self.assertIn("editor.bounds(item)", cpp)
+        self.assertIn("editor.sheet_paths(root_uuid)", cpp)
+        self.assertIn("left.size() < right.size()", cpp)
+        self.assertIn("requested_sheet_path.empty() ? root_sheet_path : requested_sheet_path", cpp)
         self.assertIn("graphics.rectangle(*markings_overlay", cpp)
         self.assertIn("graphics.circle(*markings_overlay", cpp)
         self.assertIn("graphics.line(*markings_overlay", cpp)
         self.assertIn("graphics.bitmap_text(*tooltip_overlay", cpp)
         self.assertIn("event.world_x", cpp)
         self.assertIn("event.world_y", cpp)
+        self.assertIn("graphics.screen_size(frame)", cpp)
+        self.assertIn("std::clamp(event.canvas_x + 16", cpp)
+        self.assertIn("world_units_per_pixel_x", cpp)
+        self.assertIn("world_units_per_pixel_y", cpp)
+        self.assertIn("glyph_width, glyph_height", cpp)
+        self.assertIn("overlay_state->check_scope();", cpp)
         self.assertIn("hit.area < best_area", cpp)
         self.assertIn("KUA_UI_CANVAS_POINTER_MOVE", cpp)
         self.assertIn("ui_canvas_input_subscribe", cpp)
@@ -123,6 +146,7 @@ class NativeManifestTests(unittest.TestCase):
         self.assertIn("overlay_state->needs_scope_poll()", cpp)
         self.assertIn("timer.StartOnce(250)", cpp)
         self.assertIn("Redraw even when the same diagnostic", cpp)
+        self.assertIn("has_related_coordinate = any(mark[9] and mark[10] for mark in diagnostic_marks)", extension)
         self.assertIn('diagnostic_marks.append', extension)
         self.assertNotIn("ui_canvas_query_unique_item_candidate", cpp)
 
@@ -152,7 +176,7 @@ class NativeManifestTests(unittest.TestCase):
         cpp = (NATIVE / "clippy_ui.cpp").read_text(encoding="utf-8")
 
         self.assertIn("#include <wx/choice.h>", cpp)
-        self.assertIn("#include <wx/searchctrl.h>", cpp)
+        self.assertIn("#include <wx/srchctrl.h>", cpp)
         self.assertIn("SetDescriptiveText(\"Search diagnostics\")", cpp)
         self.assertIn('"All severities"', cpp)
         self.assertIn("GetStringSelection()", cpp)

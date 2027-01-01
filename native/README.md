@@ -117,9 +117,11 @@ Rust workspace. No Clippy executable is staged beside the extension.
   module-lifetime registry; it is reaped when it completes during normal
   operation, and any remaining call is joined before the native module unloads.
   Editor close/reset does not block the GUI thread to wait for lint completion.
-- The CI workflow exercises Rust, FFI and Python contracts plus the native CLI
-  ERC smoke test. It does not compile/load the KUA C++ module against a live
-  matching KiCad/wxWidgets build. Native rendering, mouse-hover behavior,
+- The CI workflow exercises Rust, FFI and Python contracts, a C++17
+  syntax-only compile against the pinned KUA public headers plus system
+  wxWidgets/pybind11 headers, and the native CLI/ERC smoke test. It still does
+  not compile/link/load the KUA C++ module against the exact matching
+  KiCad/wxWidgets build. Native rendering, mouse-hover behavior,
   shared-screen hierarchical sheet behavior and teardown still require live
   Eeschema acceptance on the exact matching KiCad build.
 - Cross-platform extension packaging and installer acceptance remain open.

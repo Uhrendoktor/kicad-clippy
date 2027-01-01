@@ -267,6 +267,26 @@ class ExtensionIdentityTests(unittest.TestCase):
         self.assertIsNone(extension._ui)
         self.assertIsNone(extension._active_lint)
 
+    def test_related_uuid_without_location_falls_back_to_diagnostic_point(self):
+        diagnostic = self._report()["diagnostics"][0]
+        diagnostic["related"][0].pop("location")
+        report = {
+            "schema_version": "1",
+            "summary": {"errors": 1, "warnings": 0, "notes": 0, "excluded": 0},
+            "diagnostics": [diagnostic],
+        }
+
+        _, _, _, marks = extension._format_report(report)
+
+        self.assertEqual(len(marks), 2)
+        self.assertEqual(marks[0][8], "related-item-uuid")
+        self.assertEqual(marks[0][9:11], ["", ""])
+        self.assertEqual(marks[1], [
+            "0", "ERROR", "ERC/RELATED", "related-item fixture",
+            "A pin is not connected.", "Connect the wire to the pin.",
+            "/root/child-sheet", "0", "", "4.5", "8.25", "",
+        ])
+
     def test_format_report_does_not_invent_sheet_scope(self):
         report = self._report()
         report["diagnostics"][0].pop("sheet_path")
@@ -274,10 +294,17 @@ class ExtensionIdentityTests(unittest.TestCase):
 
         _, _, _, marks = extension._format_report(report)
 
-        self.assertEqual(marks, [[
-            "1", "NOTE", "SCH010", "point-only fixture", "", "", "/root/child-sheet",
-            "0", "", "10", "20", "",
-        ]])
+        self.assertEqual(marks, [
+            [
+                "0", "ERROR", "ERC/RELATED", "related-item fixture",
+                "A pin is not connected.", "Connect the wire to the pin.", "",
+                "0", "related-item-uuid", "1", "2", "Pin",
+            ],
+            [
+                "1", "NOTE", "SCH010", "point-only fixture", "", "", "/root/child-sheet",
+                "0", "", "10", "20", "",
+            ],
+        ])
 
 
 if __name__ == "__main__":
