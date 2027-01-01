@@ -158,7 +158,7 @@ class ExtensionIdentityTests(unittest.TestCase):
         self.assertEqual(self.ui.rendered_reports[0][3], "root-document-uuid")
         self.assertEqual(
             self.ui.rendered_reports[0][4],
-            [["Pin", "related-item-uuid", "/root/child-sheet"]],
+            [[["Pin", "related-item-uuid", "/root/child-sheet"]]],
         )
         self.assertEqual(extension._workers, [])
         self.assertFalse(worker_directory.exists())
