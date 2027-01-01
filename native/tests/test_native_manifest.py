@@ -166,6 +166,10 @@ class NativeManifestTests(unittest.TestCase):
         self.assertIn('KICAD_CLIPPY_LIVE_SMOKE: "1"', workflow)
         self.assertIn("clippy-live-smoke.kicad_sch", workflow)
         self.assertIn("smoke_real_kicad.py", workflow)
+        self.assertLess(
+            workflow.index("Install KiCad proxy and live-editor prerequisites"),
+            workflow.index("Fetch the pinned KUA source"),
+        )
         self.assertIn("KICAD_CLIPPY_LIVE_SMOKE", extension)
         self.assertIn("overlay_marks={overlay_count}", extension)
         self.assertIn("grep -Eq 'diagnostics=[1-9][0-9]* overlay_marks=[1-9][0-9]*'", workflow)

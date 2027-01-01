@@ -252,16 +252,6 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Fetch the pinned KUA source
-        run: |
-          set -euo pipefail
-          mkdir -p .cache
-          git init .cache/kua
-          git -C .cache/kua remote add origin https://github.com/Uhrendoktor/kicad-unstable-api.git
-          git -C .cache/kua fetch --depth=1 origin "$KUA_COMMIT"
-          git -C .cache/kua checkout --detach FETCH_HEAD
-          test "$(git -C .cache/kua rev-parse HEAD)" = "$KUA_COMMIT"
-
       - name: Refresh Ubuntu package index
         timeout-minutes: 4
         run: |
@@ -303,6 +293,16 @@ jobs:
           done
           echo "::error::Could not install pinned KiCad live-editor prerequisites"
           exit 1
+
+      - name: Fetch the pinned KUA source
+        run: |
+          set -euo pipefail
+          mkdir -p .cache
+          git init .cache/kua
+          git -C .cache/kua remote add origin https://github.com/Uhrendoktor/kicad-unstable-api.git
+          git -C .cache/kua fetch --depth=1 origin "$KUA_COMMIT"
+          git -C .cache/kua checkout --detach FETCH_HEAD
+          test "$(git -C .cache/kua rev-parse HEAD)" = "$KUA_COMMIT"
 
       - name: Enable the official KiCad nightly PPA
         timeout-minutes: 4
