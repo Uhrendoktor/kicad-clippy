@@ -118,7 +118,7 @@ class NativeManifestTests(unittest.TestCase):
     def test_windows_native_consumers_link_rust_system_libraries(self):
         production = (NATIVE / "CMakeLists.txt").read_text(encoding="utf-8")
         smoke = (NATIVE / "tests" / "ffi-link-smoke" / "CMakeLists.txt").read_text(encoding="utf-8")
-        libraries = "kernel32 ntdll userenv ws2_32"
+        libraries = "kernel32 ntdll userenv ws2_32 Synchronization"
         self.assertIn(f"target_link_libraries(kicad_clippy_native PRIVATE {libraries})", production)
         self.assertIn(f"target_link_libraries(kicad_clippy_ffi_link_smoke PRIVATE {libraries})", smoke)
 

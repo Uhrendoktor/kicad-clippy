@@ -55,7 +55,7 @@ add_dependencies(kicad_clippy_native kicad_clippy_rust_ffi_build)
 target_link_libraries(kicad_clippy_native PRIVATE kicad_clippy_rust_ffi)
 if(WIN32)
     # Rust's staticlib leaves Windows system import libraries to the consumer.
-    target_link_libraries(kicad_clippy_native PRIVATE kernel32 ntdll userenv ws2_32)
+    target_link_libraries(kicad_clippy_native PRIVATE kernel32 ntdll userenv ws2_32 Synchronization)
 elseif(UNIX AND NOT APPLE)
     target_link_libraries(kicad_clippy_native PRIVATE pthread dl m rt)
 endif()
