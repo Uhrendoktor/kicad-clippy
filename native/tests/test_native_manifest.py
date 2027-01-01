@@ -130,6 +130,26 @@ class NativeManifestTests(unittest.TestCase):
         self.assertNotIn("_workers", extension)
         self.assertNotIn("tempfile", extension)
 
+    def test_retired_worker_reaper_joins_completed_threads_off_the_gui_thread(self):
+        cpp = (NATIVE / "clippy_ui.cpp").read_text(encoding="utf-8")
+        header = (NATIVE / "worker_reaper.hpp").read_text(encoding="utf-8")
+
+        self.assertIn('#include "worker_reaper.hpp"', cpp)
+        self.assertIn("using kicad_clippy::native_detail::retired_worker_threads", cpp)
+        self.assertIn("worker_registry->notify_completion()", cpp)
+        self.assertIn("std::shared_ptr<RustLintJob> job", header)
+        self.assertIn("std::condition_variable changed", header)
+        self.assertIn("std::thread reaper", header)
+        self.assertIn("worker.job->complete.load(std::memory_order_acquire)", header)
+        self.assertIn("changed.wait(lock", header)
+        self.assertIn("changed.notify_one()", header)
+        self.assertIn("completed.join()", header)
+        self.assertIn("std::unique_lock<std::mutex> lock(mutex)", header)
+        self.assertIn("stopping = true", header)
+        self.assertIn("reaper.join()", header)
+        self.assertIn("workers.emplace_back()", header)
+        self.assertIn("wait_until_idle_for", header)
+
     def test_native_overlay_draws_scoped_bounds_and_non_consuming_hover_callouts(self):
         cpp = (NATIVE / "clippy_ui.cpp").read_text(encoding="utf-8")
         extension = (NATIVE / "extension.py").read_text(encoding="utf-8")
