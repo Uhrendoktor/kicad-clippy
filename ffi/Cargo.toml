@@ -6,6 +6,8 @@ edition = "2024"
 license = "MIT"
 repository = "https://github.com/Uhrendoktor/kicad-clippy"
 rust-version = "1.85"
+keywords = ["kicad", "schematic", "lint", "ffi"]
+categories = ["development-tools"]
 
 [lib]
 name = "kicad_clippy_ffi"

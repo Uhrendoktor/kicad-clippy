@@ -11,15 +11,15 @@ use serde::{Deserialize, Serialize};
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct LintRequest {
-    /// Root .kicad_sch file to analyze.
+    /// Root `.kicad_sch` file to analyze.
     pub schematic: PathBuf,
-    /// Skip native KiCad ERC; Rust schematic rules still run.
+    /// Skip native `KiCad` ERC; Rust schematic rules still run.
     #[serde(default)]
     pub skip_erc: bool,
     /// Optional explicit path or command name for kicad-cli.
     #[serde(default)]
     pub kicad_cli: Option<PathBuf>,
-    /// Optional KiCad project file for project netclass settings.
+    /// Optional `KiCad` project file for project netclass settings.
     #[serde(default)]
     pub project: Option<PathBuf>,
     /// Optional JSON component-intent profile.
@@ -28,7 +28,7 @@ pub struct LintRequest {
     /// Optional TOML built-in rule policy.
     #[serde(default)]
     pub policy: Option<PathBuf>,
-    /// Optional KiCad PCB file for profile-backed board checks.
+    /// Optional `KiCad` PCB file for profile-backed board checks.
     #[serde(default)]
     pub board: Option<PathBuf>,
     /// Require complete component-intent metadata; requires a profile.

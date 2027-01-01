@@ -83,7 +83,7 @@ enum OutputFormat {
 /// Inputs required to run one schematic lint invocation.
 /// Errors that can prevent a lint command from completing.
 #[derive(Debug, Error)]
-pub(crate) enum CliError {
+pub enum CliError {
     /// Schematic file reading or parsing failed.
     #[error(transparent)]
     Schematic(#[from] crate::parser::SchematicParseError),
@@ -129,7 +129,7 @@ pub(crate) enum CliError {
 }
 /// JSON-serializable result returned by a lint invocation.
 #[derive(Debug, Serialize)]
-pub(crate) struct LintOutput {
+pub struct LintOutput {
     /// Version of the JSON output schema.
     schema_version: &'static str,
     /// Version of the `kicad-clippy` executable that produced this report.
@@ -238,7 +238,7 @@ fn execute(cli: Cli) -> Result<ExitCode, CliError> {
             board,
             strict,
         } => lint(
-            LintRequest {
+            &LintRequest {
                 schematic,
                 skip_erc,
                 kicad_cli,
@@ -256,7 +256,7 @@ fn execute(cli: Cli) -> Result<ExitCode, CliError> {
 ///
 /// # Arguments
 ///
-/// * `request` — Root schematic path and the optional KiCad, project, profile, policy, board and strict-mode settings.
+/// * `request` — Root schematic path and the optional `KiCad`, project, profile, policy, board and strict-mode settings.
 /// * `format` — Requested text or JSON report format.
 ///
 /// # Returns
@@ -266,7 +266,7 @@ fn execute(cli: Cli) -> Result<ExitCode, CliError> {
 /// # Errors
 ///
 /// Returns `CliError` for schematic parsing, project/profile decoding, native ERC/netlist failures, or output serialization/writing.
-fn lint(request: LintRequest, format: OutputFormat) -> Result<ExitCode, CliError> {
+fn lint(request: &LintRequest, format: OutputFormat) -> Result<ExitCode, CliError> {
     if matches!(format, OutputFormat::Json) {
         let request_json = serde_json::to_string(&request)?;
         let report_json = crate::api::lint_json(&request_json).map_err(CliError::Api)?;
@@ -304,7 +304,7 @@ fn lint(request: LintRequest, format: OutputFormat) -> Result<ExitCode, CliError
 /// # Errors
 ///
 /// Returns input, ERC/netlist, project/profile, registry or policy errors.
-pub(crate) fn build_lint_output(
+pub fn build_lint_output(
     request: &LintRequest,
 ) -> Result<(LintOutput, SchematicDocument), CliError> {
     if request.strict && request.profile.is_none() {
