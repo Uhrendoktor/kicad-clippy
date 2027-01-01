@@ -23,11 +23,12 @@ class NativeManifestTests(unittest.TestCase):
             ["native/extensions/kicad_clippy_native"],
         )
 
-    def test_native_build_pins_kua_and_declares_the_worker(self):
+    def test_native_build_pins_kua_and_links_the_rust_ffi(self):
         cmake = (NATIVE / "CMakeLists.txt").read_text(encoding="utf-8")
 
         self.assertRegex(cmake, r'GIT_TAG \$\{KUA_PINNED_COMMIT\}')
         self.assertRegex(cmake, r'set\(KUA_PINNED_COMMIT "[0-9a-f]{40}"\)')
+        self.assertIn("set(KUA_PINNED_COMMIT \"bb5262d7a00b3b176ed99543b6e715a56d1a09f1\")", cmake)
         self.assertIn("ENTRY extension.py", cmake)
         self.assertIn("BINDINGS clippy_ui.cpp", cmake)
         self.assertNotIn("WORKER lint_worker.py", cmake)
@@ -41,7 +42,7 @@ class NativeManifestTests(unittest.TestCase):
 
     def test_python_runtime_has_no_visual_toolkit_imports(self):
         forbidden = {"tkinter", "wx", "wxPython", "gi"}
-        for path in (NATIVE / "extension.py", NATIVE / "lint_worker.py"):
+        for path in (NATIVE / "extension.py",):
             tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
             imported = set()
             for node in ast.walk(tree):
