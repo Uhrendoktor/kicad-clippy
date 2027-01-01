@@ -9,7 +9,7 @@ on:
         default: false
         type: boolean
   pull_request:
-    types: [opened, synchronize, reopened, ready_for_review, labeled]
+    types: [opened, synchronize, reopened, ready_for_review]
   # Feature branches are validated by their pull_request event, avoiding duplicate push+PR runs.
   push:
     branches:
