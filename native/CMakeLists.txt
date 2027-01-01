@@ -21,29 +21,38 @@ endif()
 kua_add_python_extension(kicad_clippy_native WX
     ENTRY extension.py
     BINDINGS clippy_ui.cpp
-    WORKER lint_worker.py
     PYPROJECT pyproject.toml)
 
-# Ship the Rust CLI beside the KUA Python archive. The worker resolves this
-# deterministic path first; KICAD_CLIPPY_BIN remains available for development.
+# Link the Rust rule engine as a static library. The CLI and KUA extension
+# share the same kicad-clippy library implementation; no separate Clippy
+# executable is packaged or launched by the extension.
 find_program(CARGO_EXECUTABLE cargo REQUIRED)
 set(CLIPPY_CARGO_TARGET_DIR "${CMAKE_CURRENT_BINARY_DIR}/cargo-target")
-set(CLIPPY_EXTENSION_DIR
-    "${CMAKE_CURRENT_BINARY_DIR}/plugins/kicad_clippy_native/native/extensions")
-set(CLIPPY_BINARY_NAME "kicad-clippy${CMAKE_EXECUTABLE_SUFFIX}")
-set(CLIPPY_PACKAGED_BINARY "${CLIPPY_EXTENSION_DIR}/bin/${CLIPPY_BINARY_NAME}")
-
-add_custom_target(kicad_clippy_rust_binary
-    COMMAND "${CMAKE_COMMAND}" -E make_directory
-        "${CLIPPY_EXTENSION_DIR}/bin"
+if(WIN32)
+    set(CLIPPY_RUST_FFI_LIBRARY "${CLIPPY_CARGO_TARGET_DIR}/release/kicad_clippy_ffi.lib")
+else()
+    set(CLIPPY_RUST_FFI_LIBRARY "${CLIPPY_CARGO_TARGET_DIR}/release/libkicad_clippy_ffi.a")
+endif()
+file(GLOB_RECURSE CLIPPY_RUST_SOURCES CONFIGURE_DEPENDS
+    "${CMAKE_CURRENT_SOURCE_DIR}/../src/*.rs"
+    "${CMAKE_CURRENT_SOURCE_DIR}/../ffi/src/*.rs")
+add_custom_command(OUTPUT "${CLIPPY_RUST_FFI_LIBRARY}"
     COMMAND "${CARGO_EXECUTABLE}" build --release --locked
-        --manifest-path "${CMAKE_CURRENT_SOURCE_DIR}/../Cargo.toml"
+        --manifest-path "${CMAKE_CURRENT_SOURCE_DIR}/../ffi/Cargo.toml"
         --target-dir "${CLIPPY_CARGO_TARGET_DIR}"
-    COMMAND "${CMAKE_COMMAND}" -E copy_if_different
-        "${CLIPPY_CARGO_TARGET_DIR}/release/${CLIPPY_BINARY_NAME}"
-        "${CLIPPY_PACKAGED_BINARY}"
-    BYPRODUCTS "${CLIPPY_PACKAGED_BINARY}"
-    COMMENT "Building and staging the kicad-clippy Rust executable"
+    DEPENDS
+        "${CMAKE_CURRENT_SOURCE_DIR}/../Cargo.toml"
+        "${CMAKE_CURRENT_SOURCE_DIR}/../Cargo.lock"
+        "${CMAKE_CURRENT_SOURCE_DIR}/../ffi/Cargo.toml"
+        ${CLIPPY_RUST_SOURCES}
+    COMMENT "Building the kicad-clippy Rust C ABI library"
     USES_TERMINAL
     VERBATIM)
-add_dependencies(kicad_clippy_native kicad_clippy_rust_binary)
+add_custom_target(kicad_clippy_rust_ffi_build DEPENDS "${CLIPPY_RUST_FFI_LIBRARY}")
+add_library(kicad_clippy_rust_ffi STATIC IMPORTED GLOBAL)
+set_target_properties(kicad_clippy_rust_ffi PROPERTIES IMPORTED_LOCATION "${CLIPPY_RUST_FFI_LIBRARY}")
+add_dependencies(kicad_clippy_native kicad_clippy_rust_ffi_build)
+target_link_libraries(kicad_clippy_native PRIVATE kicad_clippy_rust_ffi)
+if(UNIX AND NOT APPLE)
+    target_link_libraries(kicad_clippy_native PRIVATE pthread dl m rt)
+endif()
