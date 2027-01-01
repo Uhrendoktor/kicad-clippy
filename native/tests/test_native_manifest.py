@@ -94,12 +94,12 @@ class NativeManifestTests(unittest.TestCase):
             directory = Path(temporary)
             schematic = directory / "modal_properties_smoke.kicad_sch"
             schematic.write_text(
-                '(kicad_sch\\n  (uuid "root")\\n  (sheet_instances\\n  )\\n)\\n',
+                '(kicad_sch\n  (uuid "root")\n  (sheet_instances\n  )\n)\n',
                 encoding="utf-8",
             )
             schematic.with_suffix(".kicad_pro").write_text("{}", encoding="utf-8")
             (directory / "sheet_path_shared.kicad_sch").write_text(
-                "(kicad_sch)\\n", encoding="utf-8"
+                "(kicad_sch)\n", encoding="utf-8"
             )
 
             for _ in range(2):
@@ -112,7 +112,7 @@ class NativeManifestTests(unittest.TestCase):
 
             prepared = schematic.read_text(encoding="utf-8")
             self.assertEqual(prepared.count('label "CLIPPY_LIVE_SMOKE_FLOATING_LABEL"'), 1)
-            self.assertIn("  (sheet_instances\\n", prepared)
+            self.assertIn("  (sheet_instances\n", prepared)
 
     def test_windows_native_consumers_link_rust_system_libraries(self):
         production = (NATIVE / "CMakeLists.txt").read_text(encoding="utf-8")
