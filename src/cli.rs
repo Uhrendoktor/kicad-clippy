@@ -316,7 +316,7 @@ pub(crate) fn build_lint_output(
     let cli = if request.skip_erc && !needs_netlist {
         None
     } else {
-        Some(resolve_kicad_cli(request.kicad_cli.as_deref())?)
+        Some(resolve_kicad_cli(request.kicad_cli.clone())?)
     };
     let erc_report = if request.skip_erc {
         None
