@@ -651,6 +651,12 @@ jobs:
           cp "$CLIPPY_NATIVE_EXTENSIONS_DIR/kua_python_host.so" "$extension_dir/"
           ls -lh "$extension_dir"/kicad_clippy_native* "$extension_dir"/kua_python_host.so
 
+      - name: Add a Clippy finding to KUA's live Eeschema fixture
+        run: |
+          set -eu
+          python3 scripts/prepare_live_eeschema_fixture.py \
+            .cache/kua/tests/fixtures/modal_properties_smoke.kicad_sch
+
       - name: Run real Eeschema and PCBNew with Clippy auto-lint smoke enabled
         env:
           KICAD_CLIPPY_LIVE_SMOKE: "1"
@@ -666,10 +672,10 @@ jobs:
             --smoke-extension build/kua-smoke/kua_real_smoke_extension.so \
             --eeschema "$KUA_EESCHEMA_BIN" \
             --pcbnew "$KUA_PCBNEW_BIN" \
-            --eeschema-arg "$GITHUB_WORKSPACE/tests/fixtures/clippy-live-smoke.kicad_sch" \
+            --eeschema-arg "$GITHUB_WORKSPACE/.cache/kua/tests/fixtures/modal_properties_smoke.kicad_sch" \
             --pcbnew-arg "$GITHUB_WORKSPACE/.cache/kua/tests/fixtures/modal_properties_smoke.kicad_pcb" \
             --diagnostics-dir build/clippy-live-diagnostics \
-            --timeout 180 \
+            --timeout 240 \
             --graceful-exit \
             --shutdown-timeout 45 \
             --allow-existing-extensions
@@ -698,7 +704,7 @@ jobs:
       - name: Compare exact Eeschema report with standalone CLI
         run: |
           set -eu
-          fixture="$GITHUB_WORKSPACE/tests/fixtures/clippy-live-smoke.kicad_sch"
+          fixture="$GITHUB_WORKSPACE/.cache/kua/tests/fixtures/modal_properties_smoke.kicad_sch"
           eeschema_report="$GITHUB_WORKSPACE/build/clippy-live-report.json"
           cli_report="$GITHUB_WORKSPACE/build/clippy-cli-report.json"
           test -s "$eeschema_report"

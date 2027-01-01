@@ -593,6 +593,7 @@ class Editor final : public wxEvtHandler
     std::function<void()> apply_report_filter;
     bool worker_busy{};
     bool closed{};
+    bool scheduled_callback_armed{};
     bool option_skip_erc{};
     bool option_strict{};
     std::string option_project;
@@ -1032,6 +1033,13 @@ class Editor final : public wxEvtHandler
         overlay_state->initialize(host, editor_frame);
 
         Bind(wxEVT_TIMER, [this](wxTimerEvent&) {
+            if (closed)
+                return;
+            if (scheduled_callback_armed) {
+                scheduled_callback_armed = false;
+                if (send)
+                    send("scheduled", "");
+            }
             if (auto* progress = report_progress.get(); progress && progress->IsShown())
                 progress->Pulse();
 
@@ -1069,6 +1077,7 @@ class Editor final : public wxEvtHandler
     {
         if (closed)
             return;
+        scheduled_callback_armed = true;
         timer.StartOnce(std::max(1, milliseconds));
     }
 
@@ -1228,6 +1237,7 @@ class Editor final : public wxEvtHandler
             return;
         closed = true;
         worker_busy = false;
+        scheduled_callback_armed = false;
         timer.Stop();
         if (lint_thread.joinable()) {
             try {

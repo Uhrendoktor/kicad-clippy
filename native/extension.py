@@ -22,6 +22,9 @@ _RESULT_LIMIT_BYTES = 9 * 1024 * 1024
 _SOURCE_POSITION_LIMIT_BYTES = 16 * 1024 * 1024
 _LIVE_SMOKE_ENV = "KICAD_CLIPPY_LIVE_SMOKE"
 _LIVE_REPORT_PATH_ENV = "KICAD_CLIPPY_LIVE_REPORT_PATH"
+_LIVE_SMOKE_RETRY_INTERVAL_MS = 250
+_LIVE_SMOKE_RETRY_LIMIT = 480
+_live_smoke_retry_attempts = 0
 
 
 def _live_smoke_enabled():
@@ -63,6 +66,49 @@ def initialize(native):
     _live_smoke_log("extension initialized")
 
 
+def _try_start_live_smoke_lint():
+    """Wait for KUA to publish a saved root document before starting the live probe."""
+    global _live_smoke_retry_attempts
+    if not _live_smoke_enabled() or _ui is None:
+        return
+
+    try:
+        editor = kua.current_editor
+        path_text = _ui.root_schematic_path()
+        path = Path(path_text) if path_text else None
+        ready = (
+            editor is not None
+            and editor.kind() == kua.EditorKind.schematic
+            and bool(editor.document_uuid())
+            and not editor.modified()
+            and path is not None
+            and path.is_absolute()
+            and path.suffix == ".kicad_sch"
+            and path.is_file()
+        )
+    except Exception:  # noqa: BLE001 - KUA document capabilities may be unavailable while the file is opening.
+        ready = False
+
+    if not ready:
+        if _live_smoke_retry_attempts >= _LIVE_SMOKE_RETRY_LIMIT:
+            _live_smoke_log(
+                "lint start failed: Eeschema did not publish a saved root schematic "
+                f"within {_LIVE_SMOKE_RETRY_LIMIT * _LIVE_SMOKE_RETRY_INTERVAL_MS} ms"
+            )
+            return
+        _live_smoke_retry_attempts += 1
+        if _live_smoke_retry_attempts == 1 or _live_smoke_retry_attempts % 40 == 0:
+            _live_smoke_log(
+                f"waiting for saved root schematic attempt={_live_smoke_retry_attempts}"
+            )
+        _ui.schedule(_LIVE_SMOKE_RETRY_INTERVAL_MS)
+        return
+
+    _live_smoke_retry_attempts = 0
+    _live_smoke_log("root schematic ready; starting auto-lint")
+    _start_lint('{"skip_erc":true}')
+
+
 def on_editor_created():
     """Install the Clippy menu only in Eeschema."""
     global _ui
@@ -73,16 +119,21 @@ def on_editor_created():
     _live_smoke_log("Eeschema native menu ready")
     if _live_smoke_enabled():
         try:
-            _start_lint('{"skip_erc":true}')
-        except Exception as error:  # noqa: BLE001 - surface live acceptance failures in the editor process log.
+            _try_start_live_smoke_lint()
+        except Exception as error:  # noqa: BLE001 - keep the editor session alive on smoke startup errors.
             _live_smoke_log(f"lint start failed: {error}")
-            raise
 
 
 def on_command(action, value):
-    """Handle native menu and Rust-result events in the owning editor interpreter."""
+    """Handle native menu, deferred smoke and Rust-result events."""
     if action == "lint_complete":
         _consume_lint_result(value)
+        return
+    if action == "scheduled":
+        try:
+            _try_start_live_smoke_lint()
+        except Exception as error:  # noqa: BLE001 - contain deferred smoke errors in the editor process.
+            _live_smoke_log(f"lint start failed: {error}")
         return
     if action != "lint" or _ui is None:
         return
@@ -465,8 +516,9 @@ def _consume_lint_result(response_text):
 
 def on_editor_reset():
     """Release editor UI and invalidate any pending result callback."""
-    global _ui, _active_lint
+    global _ui, _active_lint, _live_smoke_retry_attempts
     _active_lint = None
+    _live_smoke_retry_attempts = 0
     if _ui is not None:
         _ui.close()
         _ui = None

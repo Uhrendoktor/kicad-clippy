@@ -3,6 +3,9 @@
 from __future__ import annotations
 
 import ast
+import subprocess
+import sys
+import tempfile
 import tomllib
 import unittest
 from pathlib import Path
@@ -84,6 +87,32 @@ class NativeManifestTests(unittest.TestCase):
         self.assertNotIn("github.event_name == 'push'", live_gate)
         self.assertIn("github.event_name == 'workflow_dispatch'", live_gate)
         self.assertIn("github.event_name == 'pull_request'", live_gate)
+
+    def test_live_fixture_preparation_adds_one_clippy_label_idempotently(self):
+        script = ROOT / "scripts" / "prepare_live_eeschema_fixture.py"
+        with tempfile.TemporaryDirectory() as temporary:
+            directory = Path(temporary)
+            schematic = directory / "modal_properties_smoke.kicad_sch"
+            schematic.write_text(
+                '(kicad_sch\\n  (uuid "root")\\n  (sheet_instances\\n  )\\n)\\n',
+                encoding="utf-8",
+            )
+            schematic.with_suffix(".kicad_pro").write_text("{}", encoding="utf-8")
+            (directory / "sheet_path_shared.kicad_sch").write_text(
+                "(kicad_sch)\\n", encoding="utf-8"
+            )
+
+            for _ in range(2):
+                subprocess.run(
+                    [sys.executable, str(script), str(schematic)],
+                    check=True,
+                    capture_output=True,
+                    text=True,
+                )
+
+            prepared = schematic.read_text(encoding="utf-8")
+            self.assertEqual(prepared.count('label "CLIPPY_LIVE_SMOKE_FLOATING_LABEL"'), 1)
+            self.assertIn("  (sheet_instances\\n", prepared)
 
     def test_windows_native_consumers_link_rust_system_libraries(self):
         production = (NATIVE / "CMakeLists.txt").read_text(encoding="utf-8")
@@ -207,11 +236,12 @@ class NativeManifestTests(unittest.TestCase):
         self.assertIn("native-live-eeschema:", workflow)
         self.assertIn("full_editor_validation", workflow)
         self.assertIn("full-editor-validation", workflow)
-        self.assertIn("feat/kua-native-extension-issue-47", workflow)
-        self.assertIn("startsWith(github.event.head_commit.message, '[full-editor-validation]')", workflow)
+        self.assertNotIn("feat/kua-native-extension-issue-47", workflow)
+        self.assertNotIn("startsWith(github.event.head_commit.message", workflow)
         self.assertIn("KUA_COMMIT: bb5262d7a00b3b176ed99543b6e715a56d1a09f1", workflow)
         self.assertIn('KICAD_CLIPPY_LIVE_SMOKE: "1"', workflow)
-        self.assertIn("clippy-live-smoke.kicad_sch", workflow)
+        self.assertIn("scripts/prepare_live_eeschema_fixture.py", workflow)
+        self.assertIn(".cache/kua/tests/fixtures/modal_properties_smoke.kicad_sch", workflow)
         self.assertIn('wx_dev_cache="$GITHUB_WORKSPACE/.cache/wx-dev"', workflow)
         self.assertIn('find "$wx_dev_cache" -maxdepth 1 -type f', workflow)
         self.assertIn('apt-get install -y --no-install-recommends "$headers_deb"', workflow)
@@ -253,6 +283,11 @@ class NativeManifestTests(unittest.TestCase):
         self.assertIn('kua.host.core().log(1, f"KiCad Clippy live smoke: {message}")', extension)
         self.assertIn('_live_smoke_log("Eeschema native menu ready")', extension)
         self.assertIn('_start_lint(\'{"skip_erc":true}\')', extension)
+        self.assertIn("def _try_start_live_smoke_lint():", extension)
+        self.assertIn("_ui.schedule(_LIVE_SMOKE_RETRY_INTERVAL_MS)", extension)
+        self.assertIn('if action == "scheduled":', extension)
+        self.assertIn("scheduled_callback_armed", cpp)
+        self.assertIn('send("scheduled", "")', cpp)
         self.assertIn('f"lint complete diagnostics={len(report[\'diagnostics\'])} "', extension)
         self.assertIn('_live_smoke_log("shutdown")', extension)
         self.assertIn("return overlay_state->visible_hit_count();", cpp)
