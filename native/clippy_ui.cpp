@@ -30,6 +30,8 @@
 #include <wx/menu.h>
 #include <wx/msgdlg.h>
 #include <wx/panel.h>
+#include <wx/progdlg.h>
+#include <wx/window.h>
 #include <wx/sizer.h>
 #include <wx/stattext.h>
 #include <wx/srchctrl.h>
@@ -575,6 +577,7 @@ class Editor final : public wxEvtHandler
     wxWeakRef<wxChoice> report_severity;
     wxWeakRef<wxStaticText> report_filter_status;
     wxWeakRef<wxGauge> report_progress;
+    wxWeakRef<wxProgressDialog> load_progress_dialog;
     Send send;
     const KUA_HostApi* host{};
     kua::editor_frame_handle editor_frame;
@@ -1073,6 +1076,46 @@ class Editor final : public wxEvtHandler
 
     ~Editor() { close(); }
 
+    void clear_load_progress_observer()
+    {
+        if (auto* progress = load_progress_dialog.get())
+            progress->Unbind(wxEVT_DESTROY, &Editor::on_load_progress_destroy, this);
+        load_progress_dialog = nullptr;
+    }
+
+    void on_load_progress_destroy(wxWindowDestroyEvent& event)
+    {
+        event.Skip();
+        load_progress_dialog = nullptr;
+        if (closed)
+            return;
+        scheduled_callback_armed = true;
+        timer.StartOnce(1);
+    }
+
+    bool defer_until_load_progress_closed()
+    {
+        if (closed)
+            return false;
+
+        // KiCad may hide and re-show this progress dialog during the bus migration
+        // and connectivity passes. Wait for destruction rather than treating a hide as completion.
+        if (load_progress_dialog.get())
+            return true;
+
+        for (wxWindowList::compatibility_iterator node = wxTopLevelWindows.GetFirst(); node;
+             node = node->GetNext()) {
+            auto* window = node->GetData();
+            auto* progress = wxDynamicCast(window, wxProgressDialog);
+            if (!progress || !progress->IsShown())
+                continue;
+            load_progress_dialog = progress;
+            progress->Bind(wxEVT_DESTROY, &Editor::on_load_progress_destroy, this);
+            return true;
+        }
+        return false;
+    }
+
     void schedule(int milliseconds)
     {
         if (closed)
@@ -1239,6 +1282,7 @@ class Editor final : public wxEvtHandler
         worker_busy = false;
         scheduled_callback_armed = false;
         timer.Stop();
+        clear_load_progress_observer();
         if (lint_thread.joinable()) {
             try {
                 retired_worker_threads().retain(std::move(lint_thread), lint_job);
@@ -1290,6 +1334,7 @@ void kua_bind_plugin(py::module_& module)
     py::class_<Editor>(module, "Editor")
         .def(py::init<const py::function&>())
         .def("schedule", &Editor::schedule, py::arg("milliseconds"))
+        .def("defer_until_load_progress_closed", &Editor::defer_until_load_progress_closed)
         .def("status", &Editor::status, py::arg("message"))
         .def("root_schematic_path", &Editor::root_schematic_path)
         .def("start_lint", &Editor::start_lint, py::arg("request_json"))

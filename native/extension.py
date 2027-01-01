@@ -25,6 +25,7 @@ _LIVE_REPORT_PATH_ENV = "KICAD_CLIPPY_LIVE_REPORT_PATH"
 _LIVE_SMOKE_RETRY_INTERVAL_MS = 250
 _LIVE_SMOKE_RETRY_LIMIT = 480
 _live_smoke_retry_attempts = 0
+_live_smoke_waiting_for_load_progress = False
 
 
 def _live_smoke_enabled():
@@ -66,11 +67,53 @@ def initialize(native):
     _live_smoke_log("extension initialized")
 
 
+def _kua_live_smoke_ui_state():
+    """Read KUA's real-editor acceptance marker before opening Clippy's diagnostics pane."""
+    log_path = os.environ.get("KUA_SMOKE_LOG")
+    if not log_path:
+        return "ready"
+    try:
+        content = Path(log_path).read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return "waiting"
+    if "native-ui-failed|editor=1|" in content:
+        return "failed"
+    if "native-ui-ready|editor=1|" in content:
+        return "ready"
+    return "waiting"
+
+
 def _try_start_live_smoke_lint():
-    """Wait for KUA to publish a saved root document before starting the live probe."""
-    global _live_smoke_retry_attempts
+    """Wait for KiCad document loading and KUA UI acceptance before starting lint."""
+    global _live_smoke_retry_attempts, _live_smoke_waiting_for_load_progress
     if not _live_smoke_enabled() or _ui is None:
         return
+
+    if _ui.defer_until_load_progress_closed():
+        if not _live_smoke_waiting_for_load_progress:
+            _live_smoke_log("waiting for KiCad load progress dialog to close")
+        _live_smoke_waiting_for_load_progress = True
+        return
+    if _live_smoke_waiting_for_load_progress:
+        _live_smoke_log("KiCad load progress dialog closed; waiting for KUA native UI smoke")
+    _live_smoke_waiting_for_load_progress = False
+
+    kua_ui_state = _kua_live_smoke_ui_state()
+    if kua_ui_state == "failed":
+        _live_smoke_log("KUA native UI smoke failed; not starting auto-lint")
+        return
+    if kua_ui_state != "ready":
+        if _live_smoke_retry_attempts >= _LIVE_SMOKE_RETRY_LIMIT:
+            _live_smoke_log("KUA native UI smoke did not reach ready state before the auto-lint deadline")
+            return
+        _live_smoke_retry_attempts += 1
+        if _live_smoke_retry_attempts == 1 or _live_smoke_retry_attempts % 20 == 0:
+            _live_smoke_log(
+                f"waiting for KUA native UI smoke completion attempt={_live_smoke_retry_attempts}"
+            )
+        _ui.schedule(1000)
+        return
+    _live_smoke_retry_attempts = 0
 
     try:
         editor = kua.current_editor
@@ -516,9 +559,10 @@ def _consume_lint_result(response_text):
 
 def on_editor_reset():
     """Release editor UI and invalidate any pending result callback."""
-    global _ui, _active_lint, _live_smoke_retry_attempts
+    global _ui, _active_lint, _live_smoke_retry_attempts, _live_smoke_waiting_for_load_progress
     _active_lint = None
     _live_smoke_retry_attempts = 0
+    _live_smoke_waiting_for_load_progress = False
     if _ui is not None:
         _ui.close()
         _ui = None
