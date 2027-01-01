@@ -75,6 +75,16 @@ class NativeManifestTests(unittest.TestCase):
         self.assertIn("kicad_clippy_lint_json", source)
         self.assertIn("kicad_clippy_free_string", source)
 
+    def test_feature_branch_runs_once_through_pull_request_ci(self):
+        workflow = (ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
+        push_block = workflow.split("  push:\n", 1)[1].split("\n\npermissions:", 1)[0]
+        self.assertIn("      - main", push_block)
+        self.assertNotIn("feat/kua-native-extension-issue-47", push_block)
+        live_gate = workflow.split("  native-live-eeschema:\n", 1)[1].split("    name:", 1)[0]
+        self.assertNotIn("github.event_name == 'push'", live_gate)
+        self.assertIn("github.event_name == 'workflow_dispatch'", live_gate)
+        self.assertIn("github.event_name == 'pull_request'", live_gate)
+
     def test_windows_native_consumers_link_rust_system_libraries(self):
         production = (NATIVE / "CMakeLists.txt").read_text(encoding="utf-8")
         smoke = (NATIVE / "tests" / "ffi-link-smoke" / "CMakeLists.txt").read_text(encoding="utf-8")

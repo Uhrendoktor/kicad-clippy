@@ -10,10 +10,10 @@ on:
         type: boolean
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review, labeled]
+  # Feature branches are validated by their pull_request event, avoiding duplicate push+PR runs.
   push:
     branches:
       - main
-      - feat/kua-native-extension-issue-47
 
 permissions:
   contents: write
@@ -289,8 +289,6 @@ jobs:
 
   native-live-eeschema:
     if: >-
-      (github.event_name == 'push' &&
-       startsWith(github.event.head_commit.message, '[full-editor-validation]')) ||
       (github.event_name == 'workflow_dispatch' && inputs.full_editor_validation) ||
       (github.event_name == 'pull_request' &&
        contains(github.event.pull_request.labels.*.name, 'full-editor-validation'))
