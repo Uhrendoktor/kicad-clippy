@@ -107,6 +107,112 @@ def patch_checkout(root: Path) -> None:
     )
     smoke_cpp = replace_once(smoke_cpp, deadline_anchor, deadline_replacement,
                              "extend the dedicated sheet-switch load watchdog")
+    active_target_anchor = r'''    record(ui_ok ? "native-ui-ready" : "native-ui-failed", context->editor_kind, ui_details);
+'''
+    active_target_probe = r'''    const char* sheet_switch_only = std::getenv("KUA_SMOKE_SHEET_SWITCH_ONLY");
+    if (ui_ok && context->editor_kind == KUA_EDITOR_SCHEMATIC &&
+        sheet_switch_only && std::strcmp(sheet_switch_only, "1") == 0) {
+        auto& switch_state = runtime();
+        if (switch_state.host && switch_state.host->editor &&
+            switch_state.host->editor->ui_document_get_identity &&
+            switch_state.host->editor->ui_schematic_get_sheet_path_count &&
+            switch_state.host->editor->ui_schematic_get_sheet_path_at) {
+            char document_uuid[64]{};
+            const int32_t document_length = switch_state.host->editor->ui_document_get_identity(
+                context->editor_window, document_uuid, sizeof(document_uuid));
+            uint32_t path_count = 0;
+            const int32_t count_result = switch_state.host->editor->ui_schematic_get_sheet_path_count(
+                context->editor_window, document_uuid, &path_count);
+            std::vector<std::string> paths;
+            bool paths_valid = document_length == 36 && count_result == 1 && path_count >= 2;
+            for (uint32_t index = 0; paths_valid && index < path_count; ++index) {
+                char path_buffer[512]{};
+                const int32_t path_length = switch_state.host->editor->ui_schematic_get_sheet_path_at(
+                    context->editor_window, document_uuid, index, path_buffer, sizeof(path_buffer));
+                if (path_length <= 0 || path_length >= static_cast<int32_t>(sizeof(path_buffer)) ||
+                    std::strlen(path_buffer) != static_cast<size_t>(path_length) || path_buffer[0] != '/') {
+                    paths_valid = false;
+                    break;
+                }
+                paths.emplace_back(path_buffer);
+            }
+
+            const std::string root_path = paths_valid ? paths.front() : std::string{};
+            const std::string child_path = paths_valid ? paths[1] : std::string{};
+            const size_t separator = child_path.find_last_of('/');
+            const std::string child_uuid =
+                separator == std::string::npos ? std::string{} : child_path.substr(separator + 1);
+            auto* editor_frame = static_cast<SCH_EDIT_FRAME*>(context_window(switch_state.host, context));
+            SCH_SCREEN* root_screen = editor_frame ? static_cast<SCH_SCREEN*>(editor_frame->GetScreen()) : nullptr;
+            SCH_SHEET* target_sheet = nullptr;
+            if (root_screen && !child_uuid.empty()) {
+                for (SCH_ITEM* item : root_screen->Items().OfType(SCH_SHEET_T)) {
+                    auto* sheet = item ? static_cast<SCH_SHEET*>(item) : nullptr;
+                    if (sheet && sheet->m_Uuid.AsStdString() == child_uuid) {
+                        target_sheet = sheet;
+                        break;
+                    }
+                }
+            }
+
+            auto* switch_canvas = context_canvas(switch_state.host, context);
+            if (paths_valid && !root_path.empty() && child_path.starts_with(root_path + "/") &&
+                target_sheet && switch_canvas && switch_state.host->graphics &&
+                switch_state.host->graphics->ui_view_to_screen) {
+                const VECTOR2I target_position = target_sheet->GetPosition();
+                const VECTOR2I target_size = target_sheet->GetSize();
+                const VECTOR2I target_center(
+                    target_position.x + target_size.x / 2,
+                    target_position.y + target_size.y / 2);
+                double canvas_x = 0.0;
+                double canvas_y = 0.0;
+                const int32_t transform_result = switch_state.host->graphics->ui_view_to_screen(
+                    context->editor_window, 1, static_cast<double>(target_center.x),
+                    static_cast<double>(target_center.y), &canvas_x, &canvas_y);
+                if (transform_result == 1) {
+                    const wxPoint canvas_origin = switch_canvas->ClientToScreen(wxPoint(0, 0));
+                    char target_details[1024]{};
+                    std::snprintf(target_details, sizeof(target_details),
+                                  "x=%d|y=%d|child_path=%s|root_path=%s|sheet_uuid=%s",
+                                  canvas_origin.x + static_cast<int>(canvas_x),
+                                  canvas_origin.y + static_cast<int>(canvas_y),
+                                  child_path.c_str(), root_path.c_str(), child_uuid.c_str());
+                    record("sheet-switch-target-ready", context->editor_kind, target_details);
+                } else {
+                    record("sheet-switch-target-failed", context->editor_kind, "ui-view-to-screen-failed");
+                }
+            } else {
+                record("sheet-switch-target-failed", context->editor_kind,
+                       paths_valid ? "target-sheet-or-canvas-unavailable" : "sheet-path-query-failed");
+            }
+        } else {
+            record("sheet-switch-target-failed", context->editor_kind, "sheet-path-capability-unavailable");
+        }
+    }
+'''
+    smoke_cpp = replace_once(
+        smoke_cpp, active_target_anchor, active_target_anchor + active_target_probe,
+        "report child target after normal KUA UI readiness",
+    )
+
+    ui_graceful_anchor = r'''    if (ui_ok && graceful_exit && std::strcmp(graceful_exit, "1") == 0 && wxTheApp) {
+        const uint32_t editor_kind = context->editor_kind;
+        wxWeakRef<wxWindow> weak_frame(context_window(state.host, context));
+        schedule_graceful_exit(editor_kind, weak_frame);
+    }
+'''
+    ui_graceful_replacement = r'''    if (ui_ok && graceful_exit && std::strcmp(graceful_exit, "1") == 0 && wxTheApp) {
+        const uint32_t editor_kind = context->editor_kind;
+        wxWeakRef<wxWindow> weak_frame(context_window(state.host, context));
+        const char* sheet_switch_only = std::getenv("KUA_SMOKE_SHEET_SWITCH_ONLY");
+        const int delay_ms = sheet_switch_only && std::strcmp(sheet_switch_only, "1") == 0 ? 60000 : 10000;
+        schedule_graceful_exit(editor_kind, weak_frame, delay_ms);
+    }
+'''
+    smoke_cpp = replace_once(
+        smoke_cpp, ui_graceful_anchor, ui_graceful_replacement,
+        "reserve live GUI time after normal KUA smoke readiness",
+    )
     smoke_cpp_path.write_text(smoke_cpp, encoding="utf-8")
 
     runner_path = root / "tools/smoke_real_kicad.py"
@@ -124,7 +230,7 @@ def patch_checkout(root: Path) -> None:
 
     loop_anchor = "        for module, _, executable, editor_kind, arguments, label in install_specs:\n"
     loop_replacement = (
-        '        editor_runs = [] if os.environ.get("KUA_SMOKE_SHEET_SWITCH_ONLY") == "1" else install_specs\n'
+        '        editor_runs = install_specs[:1] if os.environ.get("KUA_SMOKE_SHEET_SWITCH_ONLY") == "1" else install_specs\n'
         "        for module, _, executable, editor_kind, arguments, label in editor_runs:\n"
     )
     runner = replace_once(runner, loop_anchor, loop_replacement,

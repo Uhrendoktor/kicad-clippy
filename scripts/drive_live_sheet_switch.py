@@ -9,6 +9,7 @@ from pathlib import Path
 import re
 import signal
 import subprocess
+import sys
 import time
 
 SCOPE_MARKER = "KICAD_CLIPPY_SCOPE|"
@@ -66,6 +67,8 @@ def find_editor_window() -> str:
             continue
         identity = f"{title} {cls}".lower()
         score = 0
+        if "modal_properties_flat_smoke" in identity:
+            score += 120
         if "issue10926_1" in identity:
             score += 100
         if "eeschema" in identity:
@@ -172,11 +175,19 @@ def main() -> int:
     except (FileNotFoundError, subprocess.CalledProcessError) as error:
         raise RuntimeError("xdotool is required for native Eeschema mouse/keyboard input.") from error
 
+    if not args.fixture.resolve().is_file():
+        raise RuntimeError(f"Original KUA hierarchy fixture is missing: {args.fixture.resolve()}")
+    ui_fixture = (Path.cwd() / ".cache" / "kua" / "tests" / "fixtures" / "modal_properties_flat_smoke.kicad_sch").resolve()
+    if not ui_fixture.is_file():
+        raise RuntimeError(f"KUA flat Eeschema UI fixture is missing: {ui_fixture}")
+    prepare_script = Path.cwd() / "scripts" / "prepare_live_sheet_switch_fixture.py"
+    subprocess.run([sys.executable, str(prepare_script), str(ui_fixture)], check=True)
+
     diagnostics = args.diagnostics_dir.resolve()
     diagnostics.mkdir(parents=True, exist_ok=True)
     runner_log = diagnostics / "sheet-switch-runner.log"
-    extension_log = diagnostics / "eeschema-sheet-path-control-extension.log"
-    process_log = diagnostics / "eeschema-sheet-path-control-process.log"
+    extension_log = diagnostics / "eeschema-extension.log"
+    process_log = diagnostics / "eeschema-process.log"
 
     runner_command = [
         str(args.runner_python.absolute()), str(args.runner_script.resolve()),
@@ -186,7 +197,7 @@ def main() -> int:
         "--smoke-extension", str(args.smoke_extension.resolve()),
         "--eeschema", str(args.eeschema.resolve()),
         "--pcbnew", str(args.pcbnew.resolve()),
-        "--sheet-path-control-fixture", str(args.fixture.resolve()),
+        "--eeschema-arg", str(ui_fixture),
         "--diagnostics-dir", str(diagnostics),
         "--timeout", "180",
         "--graceful-exit",
