@@ -409,6 +409,33 @@ class NativeManifestTests(unittest.TestCase):
         self.assertIn("overlay_state->needs_scope_poll()", cpp)
         self.assertIn("timer.StartOnce(250)", cpp)
 
+    def test_live_eeschema_sheet_switch_smoke_uses_real_gui_input(self):
+        cpp = (NATIVE / "clippy_ui.cpp").read_text(encoding="utf-8")
+        workflow = (ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
+        driver = (ROOT / "scripts" / "drive_live_sheet_switch.py").read_text(encoding="utf-8")
+        patcher = (ROOT / "scripts" / "patch_kua_live_sheet_switch.py").read_text(encoding="utf-8")
+        fixture = (ROOT / "scripts" / "prepare_live_sheet_switch_fixture.py").read_text(encoding="utf-8")
+
+        self.assertIn("KICAD_CLIPPY_LIVE_SCOPE_SMOKE", cpp)
+        self.assertIn(
+            "KICAD_CLIPPY_SCOPE|source=%s|action=%s|sheet_path=%s|overlay_marks=%zu",
+            cpp,
+        )
+        self.assertEqual(cpp.count("log_live_scope_transition("), 3)
+        self.assertIn("Run live Eeschema overlay sheet-switch smoke", workflow)
+        self.assertIn('KICAD_CLIPPY_LIVE_SCOPE_SMOKE: "1"', workflow)
+        self.assertIn("drive_live_sheet_switch.py", workflow)
+        self.assertIn("clippy-live-sheet-switch-diagnostics", workflow)
+        self.assertIn("ui_view_to_screen", patcher)
+        self.assertIn("ClientToScreen", patcher)
+        self.assertIn("KUA_SMOKE_SHEET_SWITCH_ONLY", patcher)
+        self.assertIn("sheet-switch-target-ready", patcher)
+        self.assertIn("alt+Up", driver)
+        self.assertIn("xdotool", driver)
+        self.assertIn("overlay_marks", driver)
+        self.assertIn("CLIPPY_LIVE_SHEET_SWITCH_FLOATING_LABEL", fixture)
+        self.assertIn("prepare_live_sheet_switch_fixture.py", workflow)
+
     def test_native_overlay_hover_hit_selection_is_deterministic(self):
         cpp = (NATIVE / "clippy_ui.cpp").read_text(encoding="utf-8")
         header = (NATIVE / "overlay_hit_test.hpp").read_text(encoding="utf-8")

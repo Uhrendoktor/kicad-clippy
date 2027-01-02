@@ -46,6 +46,8 @@
 #include <atomic>
 #include <cmath>
 #include <cstdlib>
+#include <cstdio>
+#include <cstring>
 #include <cstddef>
 #include <cstdint>
 #include <functional>
@@ -184,6 +186,24 @@ class DiagnosticOverlayController final
     static bool visible(std::size_t diagnostic, const std::vector<std::size_t>& indices)
     {
         return std::find(indices.begin(), indices.end(), diagnostic) != indices.end();
+    }
+
+    static void log_live_scope_transition(
+        const char* source, kicad_clippy::native_detail::OverlayScopeAction action,
+        const char* sheet_path, std::size_t overlay_count) noexcept
+    {
+        const char* enabled = std::getenv("KICAD_CLIPPY_LIVE_SCOPE_SMOKE");
+        if (!enabled || std::strcmp(enabled, "1") != 0 ||
+            action == kicad_clippy::native_detail::OverlayScopeAction::keep)
+            return;
+
+        const char* action_name =
+            action == kicad_clippy::native_detail::OverlayScopeAction::clear ? "clear" : "rebuild";
+        std::fprintf(stderr,
+                     "KICAD_CLIPPY_SCOPE|source=%s|action=%s|sheet_path=%s|overlay_marks=%zu\n",
+                     source ? source : "unknown", action_name, sheet_path ? sheet_path : "",
+                     overlay_count);
+        std::fflush(stderr);
     }
 
     void clear_tooltip()
@@ -450,10 +470,15 @@ class DiagnosticOverlayController final
             scope ? std::string_view(scope->sheet_path) : std::string_view{}, scope.has_value());
         if (scope_action == kicad_clippy::native_detail::OverlayScopeAction::clear) {
             clear_markings();
+            log_live_scope_transition("pointer", scope_action,
+                                      scope ? scope->sheet_path.c_str() : "", hits.size());
             return;
         }
-        if (scope_action == kicad_clippy::native_detail::OverlayScopeAction::rebuild)
+        if (scope_action == kicad_clippy::native_detail::OverlayScopeAction::rebuild) {
             rebuild();
+            log_live_scope_transition("pointer", scope_action,
+                                      scope ? scope->sheet_path.c_str() : "", hits.size());
+        }
 
         const double x = event.world_x;
         const double y = event.world_y;
@@ -543,10 +568,15 @@ class DiagnosticOverlayController final
             scope ? std::string_view(scope->sheet_path) : std::string_view{}, scope.has_value());
         if (scope_action == kicad_clippy::native_detail::OverlayScopeAction::clear) {
             clear_markings();
+            log_live_scope_transition("timer", scope_action,
+                                      scope ? scope->sheet_path.c_str() : "", hits.size());
             return;
         }
-        if (scope_action == kicad_clippy::native_detail::OverlayScopeAction::rebuild)
+        if (scope_action == kicad_clippy::native_detail::OverlayScopeAction::rebuild) {
             rebuild();
+            log_live_scope_transition("timer", scope_action,
+                                      scope ? scope->sheet_path.c_str() : "", hits.size());
+        }
     }
 
     [[nodiscard]] bool needs_scope_poll() const

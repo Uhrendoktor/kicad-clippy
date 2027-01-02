@@ -365,6 +365,11 @@ jobs:
           git -C .cache/kua checkout --detach FETCH_HEAD
           test "$(git -C .cache/kua rev-parse HEAD)" = "$KUA_COMMIT"
 
+      - name: Patch pinned KUA smoke harness for live Clippy sheet-switch acceptance
+        run: |
+          set -euo pipefail
+          python3 scripts/patch_kua_live_sheet_switch.py .cache/kua
+
       - name: Enable the official KiCad nightly PPA
         timeout-minutes: 4
         run: |
@@ -658,6 +663,35 @@ jobs:
           cp "$CLIPPY_NATIVE_EXTENSIONS_DIR/kua_python_host.so" "$extension_dir/"
           ls -lh "$extension_dir"/kicad_clippy_native* "$extension_dir"/kua_python_host.so
 
+      - name: Prepare Clippy finding in KUA's hierarchical Eeschema fixture
+        run: |
+          set -eu
+          python3 scripts/prepare_live_sheet_switch_fixture.py \
+            .cache/kicad-source/qa/data/eeschema/issue10926_1.kicad_sch
+
+      - name: Run live Eeschema overlay sheet-switch smoke
+        env:
+          KICAD_CLIPPY_LIVE_SMOKE: "1"
+          KICAD_CLIPPY_LIVE_SCOPE_SMOKE: "1"
+          KICAD_CLIPPY_LIVE_REPORT_PATH: "${{ github.workspace }}/build/clippy-live-sheet-switch-report.json"
+          KUA_SMOKE_SHEET_SWITCH_ONLY: "1"
+          KUA_SMOKE_LD_DEBUG: "1"
+        run: |
+          set -eu
+          xvfb-run -a -s "-screen 0 1920x1080x24" \
+            python3 scripts/drive_live_sheet_switch.py \
+            --runner-python "$RUNNER_TEMP/kua-venv/bin/python" \
+            --runner-script .cache/kua/tools/smoke_real_kicad.py \
+            --eeschema-install-dir "$KUA_EESCHEMA_INSTALL_DIR" \
+            --pcbnew-install-dir "$KUA_PCBNEW_INSTALL_DIR" \
+            --proxy-dir build/real-kicad \
+            --smoke-extension build/kua-smoke/kua_real_smoke_extension.so \
+            --eeschema "$KUA_EESCHEMA_BIN" \
+            --pcbnew "$KUA_PCBNEW_BIN" \
+            --fixture "$GITHUB_WORKSPACE/.cache/kicad-source/qa/data/eeschema/issue10926_1.kicad_sch" \
+            --diagnostics-dir build/clippy-live-sheet-switch-diagnostics \
+            --timeout 45
+
       - name: Add a Clippy finding to KUA's live Eeschema fixture
         run: |
           set -eu
@@ -758,6 +792,8 @@ jobs:
           name: clippy-live-eeschema-diagnostics
           path: |
             build/clippy-live-diagnostics/
+            build/clippy-live-sheet-switch-diagnostics/
+            build/clippy-live-sheet-switch-report.json
             build/clippy-live-report.json
             build/clippy-cli-report.json
           if-no-files-found: warn
