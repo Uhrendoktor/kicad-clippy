@@ -394,6 +394,17 @@ class NativeManifestTests(unittest.TestCase):
         self.assertIn("OverlayScopeAction::rebuild", test_source)
         self.assertIn("overlay_scope_test.cpp", workflow)
         self.assertIn("Test native overlay sheet-scope transitions", workflow)
+        self.assertIn(
+            'c++ -std=c++17 -Wall -Wextra -Werror -I native native/tests/overlay_scope_test.cpp -o "$RUNNER_TEMP/overlay_scope_test"',
+            workflow,
+        )
+        self.assertIn(
+            '      - name: Build standalone CLI for live parity comparison\n'
+            '        env:\n'
+            '          RUSTUP_TOOLCHAIN: stable\n'
+            '        run: |\n',
+            workflow,
+        )
         self.assertIn("overlay_state->check_scope();", cpp)
         self.assertIn("overlay_state->needs_scope_poll()", cpp)
         self.assertIn("timer.StartOnce(250)", cpp)

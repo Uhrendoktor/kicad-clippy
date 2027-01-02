@@ -171,9 +171,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          c++ -std=c++17 -Wall -Wextra -Werror -I native \\
-            native/tests/overlay_scope_test.cpp \\
-            -o "$RUNNER_TEMP/overlay_scope_test"
+          c++ -std=c++17 -Wall -Wextra -Werror -I native native/tests/overlay_scope_test.cpp -o "$RUNNER_TEMP/overlay_scope_test"
           "$RUNNER_TEMP/overlay_scope_test"
 
       - name: Test native worker reaper lifecycle
@@ -705,6 +703,8 @@ jobs:
           cmp "$KUA_PCBNEW_INSTALL_DIR/_pcbnew.kiface" "$KUA_STOCK_KIFACE_DIR/_pcbnew.kiface"
 
       - name: Build standalone CLI for live parity comparison
+        env:
+          RUSTUP_TOOLCHAIN: stable
         run: |
           set -eu
           CARGO_TARGET_DIR=build/clippy-live/cargo-target \
