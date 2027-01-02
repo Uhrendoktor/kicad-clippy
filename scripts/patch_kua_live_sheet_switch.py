@@ -36,7 +36,11 @@ def patch_checkout(root: Path) -> None:
         auto* switch_canvas = context_canvas(state.host, context);
         if (switch_target && switch_canvas && state.host->graphics &&
             state.host->graphics->ui_view_to_screen) {
-            const VECTOR2I switch_target_center = switch_target->GetBodyBoundingBox().GetCenter();
+            const VECTOR2I switch_target_position = switch_target->GetPosition();
+            const VECTOR2I switch_target_size = switch_target->GetSize();
+            const VECTOR2I switch_target_center(
+                switch_target_position.x + switch_target_size.x / 2,
+                switch_target_position.y + switch_target_size.y / 2);
             double canvas_x = 0.0;
             double canvas_y = 0.0;
             const int32_t transform_result = state.host->graphics->ui_view_to_screen(
@@ -60,8 +64,18 @@ def patch_checkout(root: Path) -> None:
         }
 
 '''
-    smoke_cpp = replace_once(smoke_cpp, target_anchor, target_probe + target_anchor,
-                             "live sheet-symbol screen-coordinate probe")
+    visibility_anchor = r'''        if (m_editor_kind == KUA_EDITOR_SCHEMATIC && sheet_path_control_enabled() && item_ready && hierarchy_ready &&
+            !m_sheet_path_control_probed) {
+'''
+    visibility_replacement = r'''        const char* sheet_switch_only = std::getenv("KUA_SMOKE_SHEET_SWITCH_ONLY");
+        const bool wait_for_visible_sheet_switch_frame =
+            sheet_switch_only && std::strcmp(sheet_switch_only, "1") == 0;
+        const bool editor_frame_shown = frame->IsShownOnScreen();
+        if (m_editor_kind == KUA_EDITOR_SCHEMATIC && sheet_path_control_enabled() && item_ready && hierarchy_ready &&
+            (!wait_for_visible_sheet_switch_frame || editor_frame_shown) && !m_sheet_path_control_probed) {
+'''
+    smoke_cpp = replace_once(smoke_cpp, visibility_anchor, visibility_replacement,
+                             "defer sheet coordinate probe until frame is visible")
 
     graceful_anchor = r'''    if (control_ready && graceful_exit && std::strcmp(graceful_exit, "1") == 0 && wxTheApp) {
         wxWeakRef<wxWindow> weak_frame(context_window(state.host, context));
