@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Prepare a small root/child Eeschema fixture for live Clippy overlay transitions."""
+"""Prepare the deterministic one-child fixture for the live Clippy overlay transition test."""
 
 from __future__ import annotations
 
@@ -14,10 +14,11 @@ SHEET_FILE = "clippy_live_sheet_switch_child.kicad_sch"
 SHEET_UUID = "11111111-1111-4111-8111-111111111111"
 CHILD_UUID = "22222222-2222-4222-8222-222222222222"
 LABEL_UUID = "33333333-3333-4333-8333-333333333333"
+MINIMAL_ROOT_UUID = "776ab682-a66a-485f-8b01-1127e87612ac"
 
 
 def _label_block(marker: str, label_uuid: str) -> str:
-    """Return one deterministic unconnected root label."""
+    """Return one deterministic unconnected local label with a concrete location."""
     return (
         f'  (label "{marker}"\n'
         "    (at 25.4 25.4 0)\n"
@@ -55,7 +56,7 @@ def _sheet_block(root_uuid: str, project_name: str) -> str:
 
 
 def _child_schematic(root_uuid: str) -> str:
-    """Return a minimal empty child schematic with the correct root instance."""
+    """Return a minimal empty child schematic with one exact instance path."""
     return (
         "(kicad_sch\n"
         "  (version 20250114)\n"
@@ -72,75 +73,87 @@ def _child_schematic(root_uuid: str) -> str:
     )
 
 
+def write_minimal_fixture(path: Path) -> bool:
+    """Write a tiny saved root schematic with one label and one child sheet."""
+    target = path.resolve()
+    if target.suffix != ".kicad_sch":
+        raise ValueError(f"Expected a .kicad_sch output path: {target}")
+    target.parent.mkdir(parents=True, exist_ok=True)
+    root_uuid = MINIMAL_ROOT_UUID
+    project_name = target.stem
+    source = (
+        "(kicad_sch\n"
+        "  (version 20250114)\n"
+        '  (generator "eeschema")\n'
+        '  (generator_version "10.0")\n'
+        f'  (uuid "{root_uuid}")\n'
+        '  (paper "A4")\n'
+        "  (lib_symbols)\n"
+        + _label_block(LIVE_LABEL_MARKER, LABEL_UUID)
+        + _sheet_block(root_uuid, project_name)
+        + "  (sheet_instances\n"
+        '    (path "/" (page "1"))\n'
+        "  )\n"
+        "  (embedded_fonts no)\n"
+        ")\n"
+    )
+    child_path = target.parent / SHEET_FILE
+    child_source = _child_schematic(root_uuid)
+    project_path = target.with_suffix(".kicad_pro")
+    changed = False
+    if not target.is_file() or target.read_text(encoding="utf-8") != source:
+        target.write_text(source, encoding="utf-8")
+        changed = True
+    if not child_path.is_file() or child_path.read_text(encoding="utf-8") != child_source:
+        child_path.write_text(child_source, encoding="utf-8")
+        changed = True
+    if not project_path.is_file() or project_path.read_text(encoding="utf-8") != "{}\n":
+        project_path.write_text("{}\n", encoding="utf-8")
+        changed = True
+    return changed
+
+
 def prepare_fixture(path: Path) -> bool:
-    """Prepare either KUA's unchanged hierarchy control or the fast UI fixture."""
+    """Add the live-only label to an existing KUA shared-screen hierarchy fixture."""
     target = path.resolve()
     if not target.is_file() or target.suffix != ".kicad_sch":
         raise ValueError(f"Expected an existing .kicad_sch fixture: {target}")
 
     source = target.read_text(encoding="utf-8")
-    sheet_instances_count = source.count(SHEET_INSTANCES_MARKER)
-    if sheet_instances_count != 1:
-        raise ValueError(
-            f"Expected one root sheet_instances section in {target}, found {sheet_instances_count}"
-        )
+    if target.name == "issue10926_1.kicad_sch":
+        marker = HIERARCHY_LABEL_MARKER
+    else:
+        marker = LIVE_LABEL_MARKER
+    count = source.count(SHEET_INSTANCES_MARKER)
+    if count != 1:
+        raise ValueError(f"Expected one root sheet_instances section in {target}, found {count}")
+    if marker in source:
+        return False
+
     root_uuid_match = re.search(r'\(uuid\s+"?([0-9a-fA-F-]{36})"?\s*\)', source)
     if not root_uuid_match:
         raise ValueError(f"Could not identify the root schematic UUID in {target}")
-    root_uuid = root_uuid_match.group(1).lower()
-    changed = False
-
-    # Keep the original issue10926 fixture's seven-path hierarchy untouched;
-    # only add its floating label for the independent KUA path-control run.
-    if target.name == "issue10926_1.kicad_sch":
-        if HIERARCHY_LABEL_MARKER not in source:
-            source = source.replace(
-                SHEET_INSTANCES_MARKER,
-                _label_block(HIERARCHY_LABEL_MARKER, LABEL_UUID) + SHEET_INSTANCES_MARKER,
-                1,
-            )
-            changed = True
-        if changed:
-            target.write_text(source, encoding="utf-8")
-        return changed
-
-    if LIVE_LABEL_MARKER not in source:
-        source = source.replace(
-            SHEET_INSTANCES_MARKER,
-            _label_block(LIVE_LABEL_MARKER, LABEL_UUID) + SHEET_INSTANCES_MARKER,
-            1,
-        )
-        changed = True
-
-    sheet_marker = f'(property "Sheetfile" "{SHEET_FILE}"'
-    if sheet_marker not in source:
-        source = source.replace(
-            SHEET_INSTANCES_MARKER,
-            _sheet_block(root_uuid, target.stem) + SHEET_INSTANCES_MARKER,
-            1,
-        )
-        changed = True
-    elif source.count(sheet_marker) != 1:
-        raise ValueError(f"Expected exactly one Clippy test child sheet in {target}")
-
-    child_path = target.parent / SHEET_FILE
-    child_content = _child_schematic(root_uuid)
-    if not child_path.is_file() or child_path.read_text(encoding="utf-8") != child_content:
-        child_path.write_text(child_content, encoding="utf-8")
-        changed = True
-
-    if changed:
-        target.write_text(source, encoding="utf-8")
-    return changed
+    label = _label_block(marker, LABEL_UUID)
+    target.write_text(source.replace(SHEET_INSTANCES_MARKER, label + SHEET_INSTANCES_MARKER, 1), encoding="utf-8")
+    return True
 
 
 def main() -> int:
+    """Prepare either a standalone live fixture or a label-only shared-screen control fixture."""
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("schematic", type=Path)
+    parser.add_argument("schematic", type=Path, nargs="?")
+    parser.add_argument("--minimal-output", type=Path)
     args = parser.parse_args()
-    changed = prepare_fixture(args.schematic)
+    if args.minimal_output is not None:
+        changed = write_minimal_fixture(args.minimal_output)
+        target = args.minimal_output.resolve()
+    elif args.schematic is not None:
+        changed = prepare_fixture(args.schematic)
+        target = args.schematic.resolve()
+    else:
+        parser.error("Supply a schematic path or --minimal-output.")
     state = "prepared" if changed else "already prepared"
-    print(f"Clippy live sheet-switch fixture {state}: {args.schematic.resolve()}")
+    print(f"Clippy live sheet-switch fixture {state}: {target}")
     return 0
 
 

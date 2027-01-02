@@ -688,7 +688,6 @@ jobs:
             --smoke-extension build/kua-smoke/kua_real_smoke_extension.so \
             --eeschema "$KUA_EESCHEMA_BIN" \
             --pcbnew "$KUA_PCBNEW_BIN" \
-            --fixture "$GITHUB_WORKSPACE/.cache/kicad-source/qa/data/eeschema/issue10926_1.kicad_sch" \
             --diagnostics-dir build/clippy-live-sheet-switch-diagnostics \
             --timeout 150
 

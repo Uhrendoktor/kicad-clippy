@@ -67,8 +67,8 @@ def find_editor_window() -> str:
             continue
         identity = f"{title} {cls}".lower()
         score = 0
-        if "modal_properties_flat_smoke" in identity:
-            score += 120
+        if "clippy_live_sheet_switch" in identity:
+            score += 140
         if "issue10926_1" in identity:
             score += 100
         if "eeschema" in identity:
@@ -163,7 +163,6 @@ def main() -> int:
     parser.add_argument("--smoke-extension", type=Path, required=True)
     parser.add_argument("--eeschema", type=Path, required=True)
     parser.add_argument("--pcbnew", type=Path, required=True)
-    parser.add_argument("--fixture", type=Path, required=True)
     parser.add_argument("--diagnostics-dir", type=Path, required=True)
     parser.add_argument("--timeout", type=float, default=45.0)
     args = parser.parse_args()
@@ -175,16 +174,15 @@ def main() -> int:
     except (FileNotFoundError, subprocess.CalledProcessError) as error:
         raise RuntimeError("xdotool is required for native Eeschema mouse/keyboard input.") from error
 
-    if not args.fixture.resolve().is_file():
-        raise RuntimeError(f"Original KUA hierarchy fixture is missing: {args.fixture.resolve()}")
-    ui_fixture = (Path.cwd() / ".cache" / "kua" / "tests" / "fixtures" / "modal_properties_flat_smoke.kicad_sch").resolve()
-    if not ui_fixture.is_file():
-        raise RuntimeError(f"KUA flat Eeschema UI fixture is missing: {ui_fixture}")
-    prepare_script = Path.cwd() / "scripts" / "prepare_live_sheet_switch_fixture.py"
-    subprocess.run([sys.executable, str(prepare_script), str(ui_fixture)], check=True)
-
     diagnostics = args.diagnostics_dir.resolve()
     diagnostics.mkdir(parents=True, exist_ok=True)
+    ui_fixture = diagnostics / "sheet-switch-fixture" / "clippy_live_sheet_switch.kicad_sch"
+    prepare_script = Path.cwd() / "scripts" / "prepare_live_sheet_switch_fixture.py"
+    subprocess.run(
+        [sys.executable, str(prepare_script), "--minimal-output", str(ui_fixture)], check=True
+    )
+    if not ui_fixture.is_file():
+        raise RuntimeError(f"Minimal live Eeschema fixture was not created: {ui_fixture}")
     runner_log = diagnostics / "sheet-switch-runner.log"
     extension_log = diagnostics / "eeschema-extension.log"
     process_log = diagnostics / "eeschema-process.log"

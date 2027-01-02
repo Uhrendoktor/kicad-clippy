@@ -12,94 +12,63 @@ ROOT = Path(__file__).resolve().parents[2]
 
 
 class LiveSheetSwitchPatcherTests(unittest.TestCase):
-    def test_click_target_probe_is_inserted_into_the_kua_smoke_source(self):
+    def test_patcher_uses_a_minimal_read_only_kua_readiness_probe(self):
         patcher = (ROOT / "scripts" / "patch_kua_live_sheet_switch.py").read_text(
             encoding="utf-8"
         )
 
-        probe_definition = "target_probe = r'''"
-        probe_insertion = (
-            "smoke_cpp = replace_once(\n"
-            "        smoke_cpp,\n"
-            "        target_anchor,\n"
-            "        target_probe + target_anchor,\n"
-            '        "report real sheet-switch click target",\n'
-            "    )"
-        )
-
-        self.assertIn(probe_definition, patcher)
-        self.assertIn(probe_insertion, patcher)
-        self.assertLess(patcher.index(probe_definition), patcher.index(probe_insertion))
-        self.assertIn('record("sheet-switch-target-ready"', patcher)
-        self.assertIn('record("sheet-switch-target-failed"', patcher)
-
-    def test_normal_kua_ui_probe_reports_the_active_root_child_target(self):
-        patcher = (ROOT / "scripts" / "patch_kua_live_sheet_switch.py").read_text(
-            encoding="utf-8"
-        )
-
-        self.assertIn("active_target_anchor = r'''    record(ui_ok ?", patcher)
+        self.assertIn("run_sheet_switch_smoke_now(context);", patcher)
+        self.assertIn("ui_schematic_get_root_path", patcher)
         self.assertIn("ui_schematic_get_sheet_path_count", patcher)
         self.assertIn("ui_schematic_get_sheet_path_at", patcher)
-        self.assertIn("child_path.compare", patcher)
-        self.assertNotIn("child_path.starts_with", patcher)
-        self.assertIn("context_canvas(switch_state.host, context)", patcher)
+        self.assertIn("ui_schematic_get_current_sheet_path", patcher)
+        self.assertIn("ui_view_to_screen", patcher)
+        self.assertIn("overlay_destroy", patcher)
         self.assertIn('record("sheet-switch-target-ready"', patcher)
+        self.assertIn('record("native-ui-ready"', patcher)
+        self.assertIn("OfType(SCH_SHEET_T)", patcher)
         self.assertIn("install_specs[:1]", patcher)
-        self.assertIn("delay_ms = sheet_switch_only", patcher)
+        self.assertIn("smoke_timeout_seconds", patcher)
+        self.assertIn('std::strcmp(sheet_switch_only, "1") == 0 ? 120 : 60', patcher)
 
-    def test_fast_live_fixture_adds_one_root_label_and_one_child_idempotently(self):
+    def test_minimal_fixture_has_one_root_label_and_one_exact_child_instance(self):
         script = ROOT / "scripts" / "prepare_live_sheet_switch_fixture.py"
         with tempfile.TemporaryDirectory() as temporary:
             directory = Path(temporary)
-            schematic = directory / "modal_properties_flat_smoke.kicad_sch"
-            schematic.write_text(
-                '(kicad_sch\n'
-                '  (version 20250114)\n'
-                '  (uuid "776ab682-a66a-485f-8b01-1127e87612ac")\n'
-                '  (paper "A4")\n'
-                '  (lib_symbols)\n'
-                '  (sheet_instances\n'
-                '    (path "/" (page "1"))\n'
-                '  )\n'
-                ')\n',
-                encoding="utf-8",
-            )
+            schematic = directory / "clippy_live_sheet_switch.kicad_sch"
+            command = [sys.executable, str(script), "--minimal-output", str(schematic)]
 
             for _ in range(2):
-                subprocess.run(
-                    [sys.executable, str(script), str(schematic)],
-                    check=True,
-                    capture_output=True,
-                    text=True,
-                )
+                subprocess.run(command, check=True, capture_output=True, text=True)
 
-            prepared = schematic.read_text(encoding="utf-8")
-            self.assertEqual(prepared.count('label "CLIPPY_LIVE_SMOKE_FLOATING_LABEL"'), 1)
+            root = schematic.read_text(encoding="utf-8")
+            child = (directory / "clippy_live_sheet_switch_child.kicad_sch").read_text(encoding="utf-8")
+            self.assertEqual(root.count('label "CLIPPY_LIVE_SMOKE_FLOATING_LABEL"'), 1)
             self.assertEqual(
-                prepared.count('property "Sheetfile" "clippy_live_sheet_switch_child.kicad_sch"'),
+                root.count('property "Sheetfile" "clippy_live_sheet_switch_child.kicad_sch"'),
                 1,
             )
-            child = directory / "clippy_live_sheet_switch_child.kicad_sch"
-            self.assertTrue(child.is_file())
-            child_text = child.read_text(encoding="utf-8")
-            self.assertIn("22222222-2222-4222-8222-222222222222", child_text)
+            self.assertIn('(uuid "776ab682-a66a-485f-8b01-1127e87612ac")', root)
+            self.assertIn('uuid "11111111-1111-4111-8111-111111111111"', root)
+            self.assertIn('uuid "22222222-2222-4222-8222-222222222222"', child)
             self.assertIn(
                 '(path "/776ab682-a66a-485f-8b01-1127e87612ac/'
                 '11111111-1111-4111-8111-111111111111" (page "2"))',
-                child_text,
+                child,
             )
-            self.assertIn('uuid "11111111-1111-4111-8111-111111111111"', prepared)
+            self.assertEqual(root.count('(path "/" (page "1"))'), 1)
+            self.assertEqual(child.count("(sheet_instances"), 1)
+            self.assertTrue(schematic.with_suffix(".kicad_pro").is_file())
 
-    def test_original_shared_screen_control_fixture_is_not_given_an_extra_sheet(self):
+    def test_shared_screen_control_fixture_is_only_given_its_live_label(self):
         script = ROOT / "scripts" / "prepare_live_sheet_switch_fixture.py"
         with tempfile.TemporaryDirectory() as temporary:
             schematic = Path(temporary) / "issue10926_1.kicad_sch"
-            schematic.write_text(
+            original = (
                 '(kicad_sch\n  (uuid "30037e9f-fb8a-4b65-9af4-98689a2fae61")\n'
-                '  (sheet_instances\n    (path "/" (page "1"))\n  )\n)\n',
-                encoding="utf-8",
+                '  (sheet_instances\n    (path "/" (page "1"))\n  )\n)\n'
             )
+            schematic.write_text(original, encoding="utf-8")
             subprocess.run(
                 [sys.executable, str(script), str(schematic)],
                 check=True,
