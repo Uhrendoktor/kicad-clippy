@@ -50,6 +50,17 @@ class FakeUi:
         self.rendered_reports = []
         self.notifications = []
         self.closed = False
+        self.canvas_input_activations = 0
+        self.scheduled = []
+
+    def activate_canvas_input(self):
+        self.canvas_input_activations += 1
+
+    def defer_until_load_progress_closed(self):
+        return False
+
+    def schedule(self, milliseconds):
+        self.scheduled.append(milliseconds)
 
     def root_schematic_path(self):
         return self._root_path
@@ -70,6 +81,14 @@ class FakeUi:
         self.closed = True
 
 
+class FakeNative:
+    def __init__(self, ui):
+        self.ui = ui
+
+    def Editor(self, callback):
+        return self.ui
+
+
 class ExtensionIdentityTests(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory(prefix="clippy-extension-test-")
@@ -88,8 +107,54 @@ class ExtensionIdentityTests(unittest.TestCase):
         extension._active_lint = None
         extension._ui = None
         extension._native = None
+        extension._live_smoke_retry_attempts = 0
+        extension._live_smoke_waiting_for_load_progress = False
         extension.kua.current_editor = None
         self.temp.cleanup()
+
+    def test_normal_editor_activates_canvas_input_immediately(self):
+        extension._native = FakeNative(self.ui)
+
+        with patch.dict(extension.os.environ, {extension._LIVE_SMOKE_ENV: "0"}):
+            with patch.object(extension, "_live_smoke_log"):
+                extension.on_editor_created()
+
+        self.assertEqual(self.ui.canvas_input_activations, 1)
+
+    def test_live_editor_waits_for_kua_ui_marker_before_activating_canvas_input(self):
+        log_path = Path(self.temp.name) / "kua-smoke.log"
+        log_path.write_text("extension initialized\\n", encoding="utf-8")
+        extension._native = FakeNative(self.ui)
+
+        with patch.dict(extension.os.environ, {
+            extension._LIVE_SMOKE_ENV: "1",
+            "KUA_SMOKE_LOG": str(log_path),
+        }):
+            with patch.object(extension, "_live_smoke_log"):
+                extension.on_editor_created()
+
+        self.assertEqual(self.ui.canvas_input_activations, 0)
+        self.assertEqual(self.ui.started_requests, [])
+        self.assertEqual(self.ui.scheduled, [1000])
+
+    def test_live_editor_activates_canvas_input_after_kua_ui_marker(self):
+        log_path = Path(self.temp.name) / "kua-smoke.log"
+        log_path.write_text("native-ui-ready|editor=1|\\n", encoding="utf-8")
+        extension._native = FakeNative(self.ui)
+
+        with patch.dict(extension.os.environ, {
+            extension._LIVE_SMOKE_ENV: "1",
+            "KUA_SMOKE_LOG": str(log_path),
+        }):
+            with patch.object(extension, "_live_smoke_log"):
+                extension.on_editor_created()
+
+        self.assertEqual(self.ui.canvas_input_activations, 1)
+        self.assertEqual(len(self.ui.started_requests), 1)
+        self.assertEqual(json.loads(self.ui.started_requests[0]), {
+            "schematic": str(self.root_schematic),
+            "skip_erc": True,
+        })
 
     def test_start_lint_uses_root_path_not_active_child_screen_path(self):
         extension._start_lint()

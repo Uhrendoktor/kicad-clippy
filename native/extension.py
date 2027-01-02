@@ -114,6 +114,9 @@ def _try_start_live_smoke_lint():
         _ui.schedule(1000)
         return
     _live_smoke_retry_attempts = 0
+    # In live acceptance KUA's own UI/input probe runs first. Registering Clippy
+    # earlier would change the shared wx handler order before its right-click test.
+    _ui.activate_canvas_input()
 
     try:
         editor = kua.current_editor
@@ -165,6 +168,8 @@ def on_editor_created():
             _try_start_live_smoke_lint()
         except Exception as error:  # noqa: BLE001 - keep the editor session alive on smoke startup errors.
             _live_smoke_log(f"lint start failed: {error}")
+    else:
+        _ui.activate_canvas_input()
 
 
 def on_command(action, value):

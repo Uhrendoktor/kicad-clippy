@@ -487,10 +487,15 @@ class DiagnosticOverlayController final
         kua::graphics_client graphics(host);
         markings_overlay = graphics.create_overlay(frame);
         tooltip_overlay = graphics.create_overlay(frame);
-        if (host && host->graphics && host->graphics->ui_canvas_input_subscribe) {
-            input_subscription = host->graphics->ui_canvas_input_subscribe(
-                frame.value(), &DiagnosticOverlayController::canvas_input, this);
-        }
+    }
+
+    void activate_input()
+    {
+        if (closed || input_subscription || !host || !frame || !host->graphics ||
+            !host->graphics->ui_canvas_input_subscribe)
+            return;
+        input_subscription = host->graphics->ui_canvas_input_subscribe(
+            frame.value(), &DiagnosticOverlayController::canvas_input, this);
     }
 
     void set_report(const std::string& root_uuid, const std::shared_ptr<DiagnosticMarks>& report_marks,
@@ -1076,6 +1081,12 @@ class Editor final : public wxEvtHandler
 
     ~Editor() { close(); }
 
+    void activate_canvas_input()
+    {
+        if (!closed)
+            overlay_state->activate_input();
+    }
+
     void clear_load_progress_observer()
     {
         if (auto* progress = load_progress_dialog.get())
@@ -1335,6 +1346,7 @@ void kua_bind_plugin(py::module_& module)
         .def(py::init<const py::function&>())
         .def("schedule", &Editor::schedule, py::arg("milliseconds"))
         .def("defer_until_load_progress_closed", &Editor::defer_until_load_progress_closed)
+        .def("activate_canvas_input", &Editor::activate_canvas_input)
         .def("status", &Editor::status, py::arg("message"))
         .def("root_schematic_path", &Editor::root_schematic_path)
         .def("start_lint", &Editor::start_lint, py::arg("request_json"))
