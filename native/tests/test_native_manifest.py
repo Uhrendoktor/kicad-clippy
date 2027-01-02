@@ -421,7 +421,7 @@ class NativeManifestTests(unittest.TestCase):
             "KICAD_CLIPPY_SCOPE|source=%s|action=%s|sheet_path=%s|overlay_marks=%zu",
             cpp,
         )
-        self.assertEqual(cpp.count("log_live_scope_transition("), 3)
+        self.assertEqual(cpp.count("log_live_scope_transition("), 5)
         self.assertIn("Run live Eeschema overlay sheet-switch smoke", workflow)
         self.assertIn('KICAD_CLIPPY_LIVE_SCOPE_SMOKE: "1"', workflow)
         self.assertIn("drive_live_sheet_switch.py", workflow)
@@ -430,6 +430,17 @@ class NativeManifestTests(unittest.TestCase):
         self.assertIn("ClientToScreen", patcher)
         self.assertIn("KUA_SMOKE_SHEET_SWITCH_ONLY", patcher)
         self.assertIn("sheet-switch-target-ready", patcher)
+        expected_kua_commit = next(
+            line.split('"', 2)[1]
+            for line in patcher.splitlines()
+            if line.startswith("EXPECTED_KUA_COMMIT =")
+        )
+        workflow_kua_commit = next(
+            line.split(":", 1)[1].strip()
+            for line in workflow.splitlines()
+            if line.strip().startswith("KUA_COMMIT:")
+        )
+        self.assertEqual(expected_kua_commit, workflow_kua_commit)
         self.assertIn("alt+Up", driver)
         self.assertIn("xdotool", driver)
         self.assertIn("overlay_marks", driver)

@@ -7,7 +7,7 @@ import argparse
 from pathlib import Path
 import subprocess
 
-EXPECTED_KUA_COMMIT = "bb5262d7a00b3b176ed99543b6e715a56d1a09f"
+EXPECTED_KUA_COMMIT = "bb5262d7a00b3b176ed99543b6e715a56d1a09f1"
 
 
 def replace_once(source: str, old: str, new: str, label: str) -> str:
