@@ -55,10 +55,35 @@ def xdotool(*args: str) -> str:
     return result.stdout.strip()
 
 
-def find_editor_window() -> str:
-    ids = xdotool("search", "--onlyvisible", "--name", ".*").splitlines()
+def visible_window_ids() -> list[str]:
+    """Collect mapped top-level windows by both WM_NAME and WM_CLASS."""
+    windows: set[str] = set()
+    for selector in ("--name", "--class"):
+        try:
+            windows.update(xdotool("search", "--onlyvisible", selector, ".*").splitlines())
+        except subprocess.CalledProcessError:
+            continue
+    return sorted(windows)
+
+
+def visible_window_snapshot() -> list[str]:
+    """Return diagnostic descriptions of currently mapped X11 windows."""
+    descriptions = []
+    for window in visible_window_ids():
+        try:
+            title = xdotool("getwindowname", window)
+            cls = xdotool("getwindowclassname", window)
+            geometry = xdotool("getwindowgeometry", "--shell", window).replace("\n", ",")
+        except subprocess.CalledProcessError:
+            continue
+        descriptions.append(f"id={window}|title={title!r}|class={cls!r}|{geometry}")
+    return descriptions
+
+
+def find_editor_window() -> str | None:
+    """Find a visible Eeschema window using either its title, class, or client size."""
     candidates = []
-    for window in ids:
+    for window in visible_window_ids():
         try:
             title = xdotool("getwindowname", window)
             cls = xdotool("getwindowclassname", window)
@@ -86,7 +111,7 @@ def find_editor_window() -> str:
         if score or area >= 800 * 600:
             candidates.append((score * 10_000_000 + area, window, title))
     if not candidates:
-        raise RuntimeError("Could not locate the visible Eeschema window.")
+        return None
     _, window, title = max(candidates)
     print(f"Eeschema X11 window: id={window} title={title!r}")
     return window
@@ -221,7 +246,12 @@ def main() -> int:
                 args.timeout, runner,
             )
             print(target["line"])
-            window = find_editor_window()
+            window = wait_until(
+                find_editor_window,
+                "visible Eeschema X11 window",
+                min(args.timeout, 20.0),
+                runner,
+            )
             xdotool("windowfocus", "--sync", window)
             xdotool(
                 "mousemove", "--sync", str(target["x"]), str(target["y"]),
@@ -253,7 +283,8 @@ def main() -> int:
         except Exception as error:
             terminate_runner(runner)
             raise RuntimeError(
-                f"{error}\nRunner log:\n{read_text(runner_log)[-8000:]}\n"
+                f"{error}\nVisible X11 windows:\n{chr(10).join(visible_window_snapshot())}\n"
+                f"Runner log:\n{read_text(runner_log)[-8000:]}\n"
                 f"KUA extension log:\n{read_text(extension_log)[-12000:]}\n"
                 f"Eeschema process log:\n{read_text(process_log)[-16000:]}"
             ) from error
