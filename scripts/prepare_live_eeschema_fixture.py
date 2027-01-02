@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Add a deterministic Clippy finding to KUA's rich live Eeschema fixture."""
+"""Add a deterministic Clippy finding to KUA's flat live Eeschema fixture."""
 
 from __future__ import annotations
 
@@ -56,7 +56,7 @@ def prepare_fixture(path: Path) -> bool:
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("schematic", type=Path, help="KUA modal_properties_smoke.kicad_sch fixture")
+    parser.add_argument("schematic", type=Path, help="KUA modal_properties_flat_smoke.kicad_sch fixture")
     args = parser.parse_args()
     changed = prepare_fixture(args.schematic)
     state = "added" if changed else "already present"

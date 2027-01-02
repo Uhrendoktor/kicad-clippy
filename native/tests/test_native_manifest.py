@@ -95,7 +95,7 @@ class NativeManifestTests(unittest.TestCase):
         script = ROOT / "scripts" / "prepare_live_eeschema_fixture.py"
         with tempfile.TemporaryDirectory() as temporary:
             directory = Path(temporary)
-            schematic = directory / "modal_properties_smoke.kicad_sch"
+            schematic = directory / "modal_properties_flat_smoke.kicad_sch"
             schematic.write_text(
                 '(kicad_sch\n  (uuid "root")\n  (sheet_instances\n  )\n)\n',
                 encoding="utf-8",
@@ -244,7 +244,16 @@ class NativeManifestTests(unittest.TestCase):
         self.assertIn("KUA_COMMIT: bb5262d7a00b3b176ed99543b6e715a56d1a09f1", workflow)
         self.assertIn('KICAD_CLIPPY_LIVE_SMOKE: "1"', workflow)
         self.assertIn("scripts/prepare_live_eeschema_fixture.py", workflow)
-        self.assertIn(".cache/kua/tests/fixtures/modal_properties_smoke.kicad_sch", workflow)
+        self.assertIn("--sheet-path-control-fixture", workflow)
+        self.assertIn(
+            "$GITHUB_WORKSPACE/.cache/kicad-source/qa/data/eeschema/issue10926_1.kicad_sch",
+            workflow,
+        )
+        self.assertIn(".cache/kua/tests/fixtures/modal_properties_flat_smoke.kicad_sch", workflow)
+        self.assertNotIn(
+            '--eeschema-arg "$GITHUB_WORKSPACE/.cache/kua/tests/fixtures/modal_properties_smoke.kicad_sch"',
+            workflow,
+        )
         self.assertIn('wx_dev_cache="$GITHUB_WORKSPACE/.cache/wx-dev"', workflow)
         self.assertIn('find "$wx_dev_cache" -maxdepth 1 -type f', workflow)
         self.assertIn('apt-get install -y --no-install-recommends "$headers_deb"', workflow)
