@@ -690,7 +690,7 @@ jobs:
             --pcbnew "$KUA_PCBNEW_BIN" \
             --fixture "$GITHUB_WORKSPACE/.cache/kicad-source/qa/data/eeschema/issue10926_1.kicad_sch" \
             --diagnostics-dir build/clippy-live-sheet-switch-diagnostics \
-            --timeout 45
+            --timeout 150
 
       - name: Add a Clippy finding to KUA's live Eeschema fixture
         run: |

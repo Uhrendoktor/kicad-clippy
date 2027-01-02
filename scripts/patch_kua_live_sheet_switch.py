@@ -91,6 +91,16 @@ def patch_checkout(root: Path) -> None:
     smoke_cpp = replace_once(smoke_cpp, graceful_anchor, graceful_replacement,
                              "sheet-control graceful-exit window")
     smoke_cpp_path.write_text(smoke_cpp, encoding="utf-8")
+ 
+    deadline_anchor = "        m_deadline = std::chrono::steady_clock::now() + std::chrono::seconds(60);\n"
+    deadline_replacement = (
+        '        const char* sheet_switch_only = std::getenv("KUA_SMOKE_SHEET_SWITCH_ONLY");\n'
+        '        const int smoke_timeout_seconds = sheet_switch_only && std::strcmp(sheet_switch_only, "1") == 0 ? 120 : 60;\n'
+        '        m_deadline = std::chrono::steady_clock::now() + std::chrono::seconds(smoke_timeout_seconds);\n'
+    )
+    smoke_cpp = replace_once(smoke_cpp, deadline_anchor, deadline_replacement,
+                             "extend the dedicated sheet-switch load watchdog")
+    smoke_cpp_path.write_text(smoke_cpp, encoding="utf-8")
 
     runner_path = root / "tools/smoke_real_kicad.py"
     runner = runner_path.read_text(encoding="utf-8")

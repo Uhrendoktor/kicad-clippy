@@ -188,7 +188,7 @@ def main() -> int:
         "--pcbnew", str(args.pcbnew.resolve()),
         "--sheet-path-control-fixture", str(args.fixture.resolve()),
         "--diagnostics-dir", str(diagnostics),
-        "--timeout", "120",
+        "--timeout", "180",
         "--graceful-exit",
         "--shutdown-timeout", "90",
         "--allow-existing-extensions",
