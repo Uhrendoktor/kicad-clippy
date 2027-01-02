@@ -429,6 +429,9 @@ class NativeManifestTests(unittest.TestCase):
         self.assertIn("ui_view_to_screen", patcher)
         self.assertIn("ClientToScreen", patcher)
         self.assertIn("KUA_SMOKE_SHEET_SWITCH_ONLY", patcher)
+        self.assertEqual(patcher.count('os.environ.get("KUA_SMOKE_SHEET_SWITCH_ONLY") == "1"'), 2)
+        self.assertIn("str(args.runner_python.absolute())", driver)
+        self.assertNotIn("str(args.runner_python.resolve())", driver)
         self.assertIn("sheet-switch-target-ready", patcher)
         expected_kua_commit = next(
             line.split('"', 2)[1]

@@ -179,7 +179,7 @@ def main() -> int:
     process_log = diagnostics / "eeschema-sheet-path-control-process.log"
 
     runner_command = [
-        str(args.runner_python.resolve()), str(args.runner_script.resolve()),
+        str(args.runner_python.absolute()), str(args.runner_script.resolve()),
         "--eeschema-install-dir", str(args.eeschema_install_dir.resolve()),
         "--pcbnew-install-dir", str(args.pcbnew_install_dir.resolve()),
         "--proxy-dir", str(args.proxy_dir.resolve()),
