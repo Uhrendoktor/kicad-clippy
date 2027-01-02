@@ -33,19 +33,18 @@ class LiveSheetSwitchPatcherTests(unittest.TestCase):
         self.assertIn('record("sheet-switch-target-ready"', patcher)
         self.assertIn('record("sheet-switch-target-failed"', patcher)
 
-
     def test_normal_kua_ui_probe_reports_the_active_root_child_target(self):
         patcher = (ROOT / "scripts" / "patch_kua_live_sheet_switch.py").read_text(
             encoding="utf-8"
         )
 
-        self.assertIn('active_target_anchor = r\'\'\'    record(ui_ok ?', patcher)
+        self.assertIn("active_target_anchor = r'''    record(ui_ok ?", patcher)
         self.assertIn("ui_schematic_get_sheet_path_count", patcher)
         self.assertIn("ui_schematic_get_sheet_path_at", patcher)
         self.assertIn("child_path.compare", patcher)
         self.assertNotIn("child_path.starts_with", patcher)
         self.assertIn("context_canvas(switch_state.host, context)", patcher)
-        self.assertIn("record(\\"sheet-switch-target-ready\\"", patcher)
+        self.assertIn('record("sheet-switch-target-ready"', patcher)
         self.assertIn("install_specs[:1]", patcher)
         self.assertIn("delay_ms = sheet_switch_only", patcher)
 
@@ -55,15 +54,15 @@ class LiveSheetSwitchPatcherTests(unittest.TestCase):
             directory = Path(temporary)
             schematic = directory / "modal_properties_flat_smoke.kicad_sch"
             schematic.write_text(
-                '(kicad_sch\\n'
-                '  (version 20250114)\\n'
-                '  (uuid "776ab682-a66a-485f-8b01-1127e87612ac")\\n'
-                '  (paper "A4")\\n'
-                '  (lib_symbols)\\n'
-                '  (sheet_instances\\n'
-                '    (path "/" (page "1"))\\n'
-                '  )\\n'
-                ')\\n',
+                '(kicad_sch\n'
+                '  (version 20250114)\n'
+                '  (uuid "776ab682-a66a-485f-8b01-1127e87612ac")\n'
+                '  (paper "A4")\n'
+                '  (lib_symbols)\n'
+                '  (sheet_instances\n'
+                '    (path "/" (page "1"))\n'
+                '  )\n'
+                ')\n',
                 encoding="utf-8",
             )
 
@@ -93,8 +92,8 @@ class LiveSheetSwitchPatcherTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temporary:
             schematic = Path(temporary) / "issue10926_1.kicad_sch"
             schematic.write_text(
-                '(kicad_sch\\n  (uuid "30037e9f-fb8a-4b65-9af4-98689a2fae61")\\n'
-                '  (sheet_instances\\n    (path "/" (page "1"))\\n  )\\n)\\n',
+                '(kicad_sch\n  (uuid "30037e9f-fb8a-4b65-9af4-98689a2fae61")\n'
+                '  (sheet_instances\n    (path "/" (page "1"))\n  )\n)\n',
                 encoding="utf-8",
             )
             subprocess.run(
