@@ -64,6 +64,13 @@ def patch_checkout(root: Path) -> None:
         }
 
 '''
+    smoke_cpp = replace_once(
+        smoke_cpp,
+        target_anchor,
+        target_probe + target_anchor,
+        "report real sheet-switch click target",
+    )
+
     visibility_anchor = r'''        if (m_editor_kind == KUA_EDITOR_SCHEMATIC && sheet_path_control_enabled() && item_ready && hierarchy_ready &&
             !m_sheet_path_control_probed) {
 '''
