@@ -438,11 +438,15 @@ class NativeManifestTests(unittest.TestCase):
         self.assertIn("std::chrono::seconds(smoke_timeout_seconds)", patcher)
         self.assertIn('std::strcmp(sheet_switch_only, "1") == 0 ? 120 : 60', patcher)
         self.assertIn("KUA_SMOKE_SHEET_SWITCH_ONLY", patcher)
-        self.assertEqual(patcher.count('os.environ.get("KUA_SMOKE_SHEET_SWITCH_ONLY") == "1"'), 2)
+        self.assertEqual(patcher.count('os.environ.get("KUA_SMOKE_SHEET_SWITCH_ONLY") == "1"'), 1)
         self.assertIn("str(args.runner_python.absolute())", driver)
         self.assertIn('"--timeout", "180"', driver)
         self.assertNotIn("str(args.runner_python.resolve())", driver)
         self.assertIn("sheet-switch-target-ready", patcher)
+        self.assertIn('"--minimal-output"', driver)
+        self.assertIn("clippy_live_sheet_switch.kicad_sch", driver)
+        self.assertNotIn("modal_properties_flat_smoke.kicad_sch", driver)
+        self.assertNotIn("--fixture", driver)
         expected_kua_commit = next(
             line.split('"', 2)[1]
             for line in patcher.splitlines()
