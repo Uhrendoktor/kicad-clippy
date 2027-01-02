@@ -156,8 +156,12 @@ def patch_checkout(root: Path) -> None:
             }
 
             auto* switch_canvas = context_canvas(switch_state.host, context);
-            if (paths_valid && !root_path.empty() && child_path.starts_with(root_path + "/") &&
-                target_sheet && switch_canvas && switch_state.host->graphics &&
+            const bool child_is_direct_instance =
+                !root_path.empty() && child_path.size() > root_path.size() &&
+                child_path.compare(0, root_path.size(), root_path) == 0 &&
+                child_path[root_path.size()] == '/';
+            if (paths_valid && child_is_direct_instance && target_sheet && switch_canvas &&
+                switch_state.host->graphics &&
                 switch_state.host->graphics->ui_view_to_screen) {
                 const VECTOR2I target_position = target_sheet->GetPosition();
                 const VECTOR2I target_size = target_sheet->GetSize();

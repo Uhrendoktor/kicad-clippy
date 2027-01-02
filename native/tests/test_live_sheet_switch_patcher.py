@@ -42,6 +42,8 @@ class LiveSheetSwitchPatcherTests(unittest.TestCase):
         self.assertIn('active_target_anchor = r\'\'\'    record(ui_ok ?', patcher)
         self.assertIn("ui_schematic_get_sheet_path_count", patcher)
         self.assertIn("ui_schematic_get_sheet_path_at", patcher)
+        self.assertIn("child_path.compare", patcher)
+        self.assertNotIn("child_path.starts_with", patcher)
         self.assertIn("context_canvas(switch_state.host, context)", patcher)
         self.assertIn("record(\\"sheet-switch-target-ready\\"", patcher)
         self.assertIn("install_specs[:1]", patcher)
