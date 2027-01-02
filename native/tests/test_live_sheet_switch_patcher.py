@@ -82,10 +82,14 @@ class LiveSheetSwitchPatcherTests(unittest.TestCase):
             )
             child = directory / "clippy_live_sheet_switch_child.kicad_sch"
             self.assertTrue(child.is_file())
+            child_text = child.read_text(encoding="utf-8")
+            self.assertIn("22222222-2222-4222-8222-222222222222", child_text)
             self.assertIn(
-                "22222222-2222-4222-8222-222222222222",
-                child.read_text(encoding="utf-8"),
+                '(path "/776ab682-a66a-485f-8b01-1127e87612ac/'
+                '11111111-1111-4111-8111-111111111111" (page "2"))',
+                child_text,
             )
+            self.assertIn('uuid "11111111-1111-4111-8111-111111111111"', prepared)
 
     def test_original_shared_screen_control_fixture_is_not_given_an_extra_sheet(self):
         script = ROOT / "scripts" / "prepare_live_sheet_switch_fixture.py"
