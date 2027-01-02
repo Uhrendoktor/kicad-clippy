@@ -9,6 +9,10 @@ rust-version = "1.85"
 keywords = ["kicad", "electronics", "schematic", "linting"]
 categories = ["development-tools", "command-line-utilities"]
 
+[workspace]
+members = ["ffi"]
+resolver = "3"
+
 [dependencies]
 clap = { version = "4.5", features = ["derive"] }
 geo = { version = "0.31", default-features = false }

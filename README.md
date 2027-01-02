@@ -50,10 +50,13 @@ kicad-clippy lint path/to/design.kicad_sch --policy kicad-clippy.toml
 
 Select the KiCad CLI executable explicitly with `--kicad-cli PATH` or the `KICAD_CLI` environment variable. Without an explicit path, the CLI searches for `kicad-cli-nightly` and then `kicad-cli` on `PATH`.
 
+## Native KiCad extension prototype
+
+A KUA-native Eeschema extension is under development. It links the same Rust lint library through a small `extern "C"` static-library boundary; Python supplies lifecycle and result validation only, while C++/wxWidgets owns the UI, lint-options dialog and background native thread. The dialog maps the existing CLI request fields (ERC skip, project, profile, policy, board, strict and `kicad-cli`) into the canonical Rust API. GAL overlays draw object outlines and coordinate markers with hover callouts on the exact active sheet. Native ERC/netlist export may still invoke `kicad-cli`; Clippy's Rust rules run in-process. See [native build and current limitations](native/README.md). This prototype is not yet a supported release or a replacement for the standalone CLI.
+
 ## Code layout
 
-The project is one Rust package. Its library keeps the implementation organized
-into focused modules, and the binary delegates to the shared CLI implementation.
+The project is a Cargo workspace with the main Rust library/CLI package and an isolated `ffi` static-library crate. The CLI and KUA extension share the same programmatic lint API.
 
 | Module | Responsibility |
 | --- | --- |
@@ -61,7 +64,9 @@ into focused modules, and the binary delegates to the shared CLI implementation.
 | parser | Lossless KiCad schematic and PCB S-expression parsing. |
 | erc | KiCad CLI ERC and flattened-netlist adapters. |
 | rules | Built-in schematic rules and project-profile contracts. |
-| cli | Command-line parsing, lint orchestration, and output formatting. |
+| api | Programmatic JSON request/report API shared by all front ends. |
+| cli | Command-line parsing and text/JSON output over the shared Rust lint API. |
+| ffi | Panic-contained `extern "C"` bridge linked by the native KUA extension. |
 
 ## Development quality gates
 

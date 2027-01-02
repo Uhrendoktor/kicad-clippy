@@ -3,5 +3,6 @@ __pycache__/
 .pytest_cache/
 .ruff_cache/
 
-# Rust build output
+# Rust and native build output
 /target/
+/build/

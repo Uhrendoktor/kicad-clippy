@@ -338,6 +338,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "kicad-clippy-ffi"
+version = "0.1.0"
+dependencies = [
+ "kicad-clippy",
+ "serde_json",
+]
+
+[[package]]
 name = "kiutils_sexpr"
 version = "0.1.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"

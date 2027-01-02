@@ -15,6 +15,7 @@ use std::{
     process::{Command, ExitCode},
 };
 
+use crate::api::LintRequest;
 use crate::core::{Diagnostic, RulePolicy, Severity, SourceFile, builtin_rule_registry};
 use crate::erc::{Netlist, NetlistError, export_netlist, run_native_erc};
 use crate::parser::{BoardDocument, SchematicDocument};
@@ -80,28 +81,9 @@ enum OutputFormat {
     Json,
 }
 /// Inputs required to run one schematic lint invocation.
-struct LintOptions<'a> {
-    /// Requested diagnostic output encoding.
-    format: OutputFormat,
-    /// Whether native `KiCad` ERC should be skipped.
-    skip_erc: bool,
-    /// Optional explicit path to the `KiCad` CLI executable.
-    explicit_cli: Option<PathBuf>,
-    /// Optional `KiCad` project file providing schematic and netclass settings.
-    project_path: Option<&'a Path>,
-    /// Optional JSON component-intent profile, consumed during profile validation.
-    profile_path: Option<PathBuf>,
-    /// Optional TOML rule policy, borrowed because policy loading does not consume the path.
-    policy_path: Option<&'a Path>,
-    /// Optional PCB document used for board-level design-intent checks.
-    board_path: Option<PathBuf>,
-    /// Whether complete component-intent metadata is required.
-    strict: bool,
-}
-
 /// Errors that can prevent a lint command from completing.
 #[derive(Debug, Error)]
-enum CliError {
+pub enum CliError {
     /// Schematic file reading or parsing failed.
     #[error(transparent)]
     Schematic(#[from] crate::parser::SchematicParseError),
@@ -138,13 +120,16 @@ enum CliError {
     /// JSON output serialization failed.
     #[error("failed to serialize JSON output: {0}")]
     Json(#[from] serde_json::Error),
+    /// Programmatic library API rejected a request or failed to produce its JSON report.
+    #[error("programmatic lint API failed: {0}")]
+    Api(String),
     /// Writing CLI output failed.
     #[error("failed to write CLI output: {0}")]
     Io(#[from] io::Error),
 }
 /// JSON-serializable result returned by a lint invocation.
 #[derive(Debug, Serialize)]
-struct LintOutput {
+pub struct LintOutput {
     /// Version of the JSON output schema.
     schema_version: &'static str,
     /// Version of the `kicad-clippy` executable that produced this report.
@@ -253,26 +238,26 @@ fn execute(cli: Cli) -> Result<ExitCode, CliError> {
             board,
             strict,
         } => lint(
-            &schematic,
-            LintOptions {
-                format,
+            &LintRequest {
+                schematic,
                 skip_erc,
-                explicit_cli: kicad_cli,
-                project_path: project.as_deref(),
-                profile_path: profile,
-                policy_path: policy.as_deref(),
-                board_path: board,
+                kicad_cli,
+                project,
+                profile,
+                policy,
+                board,
                 strict,
             },
+            format,
         ),
     }
 }
-/// Loads the schematic and any requested project/profile data, runs native ERC and Rust checks, then renders the normalized findings.
+/// Renders the shared Rust lint implementation using the requested CLI output format.
 ///
 /// # Arguments
 ///
-/// * `schematic_path` — Path to the `.kicad_sch` file being analyzed.
-/// * `options` — Format, ERC, project, profile, policy, and strict-mode inputs for this invocation.
+/// * `request` — Root schematic path and the optional `KiCad`, project, profile, policy, board and strict-mode settings.
+/// * `format` — Requested text or JSON report format.
 ///
 /// # Returns
 ///
@@ -281,41 +266,75 @@ fn execute(cli: Cli) -> Result<ExitCode, CliError> {
 /// # Errors
 ///
 /// Returns `CliError` for schematic parsing, project/profile decoding, native ERC/netlist failures, or output serialization/writing.
-fn lint(schematic_path: &Path, options: LintOptions<'_>) -> Result<ExitCode, CliError> {
-    let LintOptions {
-        format,
-        skip_erc,
-        explicit_cli,
-        project_path,
-        profile_path,
-        policy_path,
-        board_path,
-        strict,
-    } = options;
-    if strict && profile_path.is_none() {
+fn lint(request: &LintRequest, format: OutputFormat) -> Result<ExitCode, CliError> {
+    if matches!(format, OutputFormat::Json) {
+        let request_json = serde_json::to_string(&request)?;
+        let report_json = crate::api::lint_json(&request_json).map_err(CliError::Api)?;
+        let report: serde_json::Value = serde_json::from_str(&report_json)?;
+        let errors = report
+            .pointer("/summary/errors")
+            .and_then(serde_json::Value::as_u64)
+            .unwrap_or(1);
+        writeln!(io::stdout().lock(), "{report_json}")?;
+        return Ok(if errors == 0 {
+            ExitCode::SUCCESS
+        } else {
+            ExitCode::FAILURE
+        });
+    }
+
+    let (output, schematic) = build_lint_output(request)?;
+    render_output(OutputFormat::Text, &output, schematic.source())
+}
+
+/// Runs the shared Rust lint implementation without rendering to stdout.
+///
+/// # Arguments
+///
+/// * `request` — Canonical schematic, ERC, project, profile, policy, board and strict-mode inputs.
+///
+/// # Returns
+///
+/// The versioned report and parsed source required by the CLI text renderer.
+///
+/// # Arguments
+///
+/// * `request` — Canonical schematic and lint options for this invocation.
+///
+/// # Errors
+///
+/// Returns input, ERC/netlist, project/profile, registry or policy errors.
+pub fn build_lint_output(
+    request: &LintRequest,
+) -> Result<(LintOutput, SchematicDocument), CliError> {
+    if request.strict && request.profile.is_none() {
         return Err(CliError::StrictNeedsProfile);
     }
-    if board_path.is_some() && profile_path.is_none() {
+    if request.board.is_some() && request.profile.is_none() {
         return Err(CliError::BoardNeedsProfile);
     }
+    let schematic_path = &request.schematic;
     let schematic = SchematicDocument::from_path(schematic_path)?;
-    let board = board_path
-        .as_ref()
+    let board = request
+        .board
+        .as_deref()
         .map(BoardDocument::from_path)
         .transpose()?;
-    let project = project_path
+    let project = request
+        .project
+        .as_deref()
         .map(project_settings_from_project)
         .transpose()?;
     let default_schematic_line_stroke_width_mm = project
         .as_ref()
         .and_then(project_default_schematic_line_stroke_width_mm);
-    let needs_netlist = profile_path.is_some() || project_path.is_some();
-    let cli = if skip_erc && !needs_netlist {
+    let needs_netlist = request.profile.is_some() || request.project.is_some();
+    let cli = if request.skip_erc && !needs_netlist {
         None
     } else {
-        Some(resolve_kicad_cli(explicit_cli)?)
+        Some(resolve_kicad_cli(request.kicad_cli.clone())?)
     };
-    let erc_report = if skip_erc {
+    let erc_report = if request.skip_erc {
         None
     } else {
         let Some(cli_path) = cli.as_deref() else {
@@ -354,26 +373,26 @@ fn lint(schematic_path: &Path, options: LintOptions<'_>) -> Result<ExitCode, Cli
             .diagnostics,
     );
     diagnostics.extend(validate_profile_inputs(
-        profile_path.as_deref(),
+        request.profile.as_deref(),
         &schematic,
         netlist.as_ref(),
         board.as_ref(),
-        strict,
+        request.strict,
     )?);
-    diagnostics = apply_optional_rule_policy(policy_path, diagnostics)?;
+    diagnostics = apply_optional_rule_policy(request.policy.as_deref(), diagnostics)?;
     let summary = Summary::from_diagnostics(&diagnostics);
     let output = LintOutput {
         schema_version: "1",
         tool_version: env!("CARGO_PKG_VERSION"),
         schematic: schematic.source().path().display().to_string(),
         syntax_valid: true,
-        erc_skipped: skip_erc,
+        erc_skipped: request.skip_erc,
         kicad_version,
         diagnostics,
         summary,
     };
 
-    render_output(format, &output, schematic.source())
+    Ok((output, schematic))
 }
 
 /// Renders a completed lint result and chooses the process exit code from its active errors.
