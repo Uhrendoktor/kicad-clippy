@@ -43,7 +43,13 @@ to KiCad. When marks overlap, the smallest containing mark wins, followed by
 the stable diagnostic order. A compact GAL callout displays severity, rule,
 message and suggested help. Changing filters redraws the same visible marks;
 changing the active sheet rebuilds them for that exact sheet, and changing the
-root document clears them.
+root document clears them. While report marks exist, the editor GUI timer polls
+KUA's active document UUID and full sheet-instance path every 250 ms. A sheet
+transition rebuilds the geometry for the new path; a document transition clears
+the previous drawing, and returning to the report's root document rebuilds it.
+The keep/rebuild/clear decision is covered by a native C++17 runtime regression
+test. This decision test does not replace the remaining end-to-end live
+Eeschema sheet-switch interaction check.
 
 The old related-item focus button has been removed. The main diagnostic
 affordance is now a concrete outline/marker with hover detail rather than an

@@ -167,6 +167,15 @@ jobs:
             -o "$RUNNER_TEMP/overlay_hit_test_test"
           "$RUNNER_TEMP/overlay_hit_test_test"
 
+      - name: Test native overlay sheet-scope transitions
+        shell: bash
+        run: |
+          set -euo pipefail
+          c++ -std=c++17 -Wall -Wextra -Werror -I native \\
+            native/tests/overlay_scope_test.cpp \\
+            -o "$RUNNER_TEMP/overlay_scope_test"
+          "$RUNNER_TEMP/overlay_scope_test"
+
       - name: Test native worker reaper lifecycle
         shell: bash
         run: |

@@ -375,6 +375,29 @@ class NativeManifestTests(unittest.TestCase):
         self.assertIn('diagnostic_marks.append', extension)
         self.assertNotIn("ui_canvas_query_unique_item_candidate", cpp)
 
+    def test_native_overlay_scope_transitions_use_executable_decision_helper(self):
+        cpp = (NATIVE / "clippy_ui.cpp").read_text(encoding="utf-8")
+        header = (NATIVE / "overlay_scope.hpp").read_text(encoding="utf-8")
+        test_source = (NATIVE / "tests" / "overlay_scope_test.cpp").read_text(encoding="utf-8")
+        workflow = (ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
+
+        self.assertIn('#include "overlay_scope.hpp"', cpp)
+        self.assertEqual(cpp.count("native_detail::overlay_scope_action("), 2)
+        self.assertIn("OverlayScopeAction::clear", cpp)
+        self.assertIn("OverlayScopeAction::rebuild", cpp)
+        self.assertIn("drawn_sheet_path != active_sheet_path", header)
+        self.assertIn("active_document_uuid != root_document_uuid", header)
+        self.assertIn("second_child", test_source)
+        self.assertIn("other-document", test_source)
+        self.assertIn("OverlayScopeAction::keep", test_source)
+        self.assertIn("OverlayScopeAction::clear", test_source)
+        self.assertIn("OverlayScopeAction::rebuild", test_source)
+        self.assertIn("overlay_scope_test.cpp", workflow)
+        self.assertIn("Test native overlay sheet-scope transitions", workflow)
+        self.assertIn("overlay_state->check_scope();", cpp)
+        self.assertIn("overlay_state->needs_scope_poll()", cpp)
+        self.assertIn("timer.StartOnce(250)", cpp)
+
     def test_native_overlay_hover_hit_selection_is_deterministic(self):
         cpp = (NATIVE / "clippy_ui.cpp").read_text(encoding="utf-8")
         header = (NATIVE / "overlay_hit_test.hpp").read_text(encoding="utf-8")

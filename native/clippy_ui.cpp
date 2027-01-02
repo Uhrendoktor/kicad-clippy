@@ -14,6 +14,7 @@
 #include <kicad_unstable_api/window_client.hpp>
 #include "rust_ffi.h"
 #include "overlay_hit_test.hpp"
+#include "overlay_scope.hpp"
 #include "worker_reaper.hpp"
 #include <pybind11/pybind11.h>
 #include <pybind11/stl.h>
@@ -443,11 +444,15 @@ class DiagnosticOverlayController final
 
         kua::editor_client editor(host, frame);
         const auto scope = editor.active_scope();
-        if (!scope || scope->document_uuid != document_uuid) {
+        const auto scope_action = kicad_clippy::native_detail::overlay_scope_action(
+            document_uuid, drawn_document_uuid, drawn_sheet_path,
+            scope ? std::string_view(scope->document_uuid) : std::string_view{},
+            scope ? std::string_view(scope->sheet_path) : std::string_view{}, scope.has_value());
+        if (scope_action == kicad_clippy::native_detail::OverlayScopeAction::clear) {
             clear_markings();
             return;
         }
-        if (drawn_document_uuid != scope->document_uuid || drawn_sheet_path != scope->sheet_path)
+        if (scope_action == kicad_clippy::native_detail::OverlayScopeAction::rebuild)
             rebuild();
 
         const double x = event.world_x;
@@ -532,11 +537,15 @@ class DiagnosticOverlayController final
             return;
         kua::editor_client editor(host, frame);
         const auto scope = editor.active_scope();
-        if (!scope || scope->document_uuid != document_uuid) {
+        const auto scope_action = kicad_clippy::native_detail::overlay_scope_action(
+            document_uuid, drawn_document_uuid, drawn_sheet_path,
+            scope ? std::string_view(scope->document_uuid) : std::string_view{},
+            scope ? std::string_view(scope->sheet_path) : std::string_view{}, scope.has_value());
+        if (scope_action == kicad_clippy::native_detail::OverlayScopeAction::clear) {
             clear_markings();
             return;
         }
-        if (drawn_document_uuid != scope->document_uuid || drawn_sheet_path != scope->sheet_path)
+        if (scope_action == kicad_clippy::native_detail::OverlayScopeAction::rebuild)
             rebuild();
     }
 
